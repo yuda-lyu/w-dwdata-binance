@@ -1,10 +1,10 @@
 {
   "name": "w-dwdata-binance",
-  "version": "1.0.77",
+  "version": "1.0.78",
   "main": "dist/w-dwdata-binance.umd.js",
   "dependencies": {
     "axios": "^1.21.1",
-    "wsemi": "^1.9.85"
+    "wsemi": "^1.9.86"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.32"
