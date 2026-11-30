@@ -19,8 +19,26 @@
 | `opt.aggregateFrom`(`auto`預設、`none`、基底週期鍵)與`getIntervalPlan` | 已完成;預設一律`auto`(不依鍵而異) | W2、W3、W7、W10 | `unit-intervals`、`api-saveDataAggregate` |
 | 依時區之界線合併(`aggregateData`) | 已完成;十進位精確加總、基底定稿判定、`aggregate.missing` | W5、W6、W8、W12 | `unit-aggregateData`、`api-saveDataAggregate`(G1~G17) |
 | `syncData` | 已完成;建立時檢查週期鍵、取得方式、時區,透傳`aggregateFrom` | W11 | `api-saveDataAggregate`(G14、G17) |
+| 請求形狀之一般化(`requestRows`:`isData`、`afterOk`、`send`;`classifyResult`之判定函數) | 已完成;K線經`KLINE_SHAPE`行為逐位不變 | W17 | `unit-funding`(U2)、`api-requestKlines`(K9、K14)、對拍`test/tools/parity.mjs` |
+| `downloadFunding`(資金費率歷史之下載、自動分頁、同時刻之一般與特別費率) | 已完成,未發布 | W17、W18、W22 | `unit-funding`(U1~U4)、`api-funding`(F1~F7b) |
+| 資金費率之頻率節制(行程內排隊,含重試與並行呼叫) | 已完成 | W18 | `api-funding`(F3~F3e) |
+| `saveFunding`(月檔落檔、自末筆續抓、寫入前併入、不合格月檔之處置) | 已完成,未發布 | W19、W22 | `unit-funding`(U5、U6)、`api-funding`(F8~F13c) |
+| `readFunding`、`syncFunding`、`WDwdataBinace()`之掛出 | 已完成,未發布 | W20、W22 | `unit-funding`(U7、U7b、U9)、`unit-intervals`(I9)、`api-funding`(F14~F15) |
+| `aggregateFunding`(依週期彙整,界線同K線) | 已完成,未發布 | W21、W22 | `unit-funding`(U8、U8b)、`api-funding`(F16) |
+| 資金費率之連網核對(手動,不在`npm test`) | 已完成:`node test/tools/liveFunding.mjs` | W17、W19 | 手動工具 |
+| 溢價指數(`premiumIndexKlines`之`BTCUSDT`、`marketKlines`之`pBTCUSDT`) | 既有函數即可取得(2026-11-30實測兩端點三段90根各欄逐位相同),未改程式,README已載 | — | 無(一次性實測) |
+| 組成儲存路徑之參數之單一判定(`name`、`type`、`folder`、`fdData`;K線與資金費率六個公開入口;`opt.fdData`給了而無效即拒) | 已完成,未發布 | W23 | `unit-checkPaths`(P1~P5)、`api-entrances`(N1~N4、N2b) |
+| 同步間隔之單一判定(`syncData`、`syncFunding`同寫法:十進位整數1~2147483647,其餘改用預設,`opt.debug`警告) | 已完成,未發布 | W11、W20 | `unit-checkPaths`(P6)、`api-entrances`(N5、N6) |
 
 ## 最近一次驗證
+
+- 2026-11-30(Gitea #252,路徑參數收嚴、同步間隔、README中文化;版本仍為1.0.80,未發布、`dist/`與`docs/`未重產):全套`npm test`239案綠(前一項之227案加`unit-checkPaths` 6、`api-entrances` 6);兩新檔與`unit-gaps`、`unit-funding`於另一工作目錄之複本以`--parallel`連跑20次皆綠;eslint(`--ext .mjs src test g-fundingBTCUSDT.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD可載入並拒收不合格路徑參數.
+- 同輪K線行為對拍(基準為1.0.80之src,`test/tools/parity.mjs`全矩陣):182案、2,366步、請求11,444次、檔44,237個、console 6,602列,0處差異;工具先以7項`--mutate`驗過皆判有差異.另以一次性腳本比對:合格之`name`、`type`26值×2參數之請求、輸出樹、回傳0差異(植入差異52案皆判有差異);`syncData`之`timeSyncInterval` 47值只有1.0.80間隔超過2147483647之10值不同(改為60000).
+- 同輪變異34項(路徑判定、保留名、平台固定、各入口不走共用判定、只讀一次、同步間隔之上下限與接線)全數被殺.
+- 2026-11-30(Gitea #252,資金費率;版本仍為1.0.80,未發布、`dist/`與`docs/`未重產):全套`npm test`227案綠(原181案加新增46案:`unit-funding` 13、`api-funding` 31、`api-requestKlines` K14與K15);資金費率兩檔於另一工作目錄之複本連跑20次皆綠;eslint(`--ext .mjs src test`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD可載入執行.
+- K線行為對拍(同日,基準為一般化前之1.0.80 src,`test/tools/parity.mjs`):182案、2,366步、請求11,444次、檔44,237個、console 6,602列,0處差異;工具先以7項`--mutate`(file、header、query、log、mtime、clock、return)驗過皆判有差異.K14、K15於1.0.80 src亦通過.
+- 變異(同日):資金費率與請求形狀之變異72項全數被殺(含拿掉分頁、續抓不接、彙整界線含右端、間隔不等待、K線形狀判斷錯置).
+- 連網核對(同日,`node test/tools/liveFunding.mjs`)L1~L5通過.
 
 - 日期:2026-11-19(Gitea #183 修正輪);全套`npm test`綠(見回報);版本仍為1.0.59(未改`version`、未發布、`dist/`與`docs/`未重產).
 - 與1.0.59之等價對拍(一次性,不在本庫):既有六鍵×`Asia/Taipei`與`UTC`×(預設、明給`none`)× 8個步驟,請求、檔案、回傳值、console輸出逐位相同.
@@ -29,6 +47,14 @@
 
 ## 已知缺口與待辦
 
+- 資金費率(W17~W22,Gitea #252):版本未改、未發布、`dist/`與`docs/`未重產.
+- 資金費率:只往後續抓——只刪中間之月檔不會被補回;交易所事後補登或改寫早於已存末筆之筆不會被偵測;較舊之不合格月檔`saveFunding`不檢查(`readFunding`讀到即拋,處置為刪除該檔及其後之全部月檔).
+- 資金費率:頻率節制只限同一行程;同一資料夾之跨行程同時寫入未上鎖(同一行程內以寫入前重讀併入避免遺漏).
+- 資金費率:`downloadFunding`任一頁失敗即回`undefined`(要部分結果者用`saveFunding`);`aggregateFunding`只列有結算之根;公開檔案庫之月檔(無標記價格)未納入.
+- 資金費率:418、429超限或403用盡重試只停止本次呼叫;同行程之下一次呼叫(含`syncFunding`之下一輪)仍會送出(同K線之作法).
+- 路徑參數與同步間隔(W23、W11,相對1.0.80之收嚴):版本未改、未發布、`dist/`與`docs/`未重產.
+- `fdData`之各段不檢查Windows保留裝置名(它是使用端指定之整條路徑,主控裁定維持).
+- 資金費率函數之參數檢測依跨套件規格(W22),與K線函數之處置有別(W22末條);K線之`endpoint`、`symbol`等訊息仍為舊格式.
 - 合併時逐列以dayjs解析時間字串;以小週期為基底自很早之`dayStart`回補時,回補未完之每輪會重讀已下載之基底(以`15m`為基底自2020年約24萬列,每輪數秒,且基底各列於該輪內全數留在記憶體,約百餘MB量級,未實測).可改以固定偏移換算、並於處理完之基底分段逐出快取(未做).
 - 永久不齊之合併分段(上市日所在之分段、交易所缺棒之分段,含基底已標註缺根者)每輪皆重算並重寫(資料正確;`aggregate.segments`恆非空);回補完成且無此類分段時只重算最新段.
 - 偏移之取樣為每7天一次(提案之作法),短於7天之偏移窗不會被偵測(真實時區未知有此情形).
@@ -45,4 +71,4 @@
 - 紀錄檔之`from`以分段檔之時區字串存放,有日光節約之時區之直接下載於回撥之一小時內解析可能錯置一小時或被視為不合格而重新累計(同既有之時間標示限制).
 - 標註之「相隔」依主機之時鐘,主機時鐘向前跳會提早標註(時鐘倒退則不誤標).
 - 同一資料夾之兩次`saveData`並行時,紀錄檔為後寫者覆蓋(少計1次,屬保守方向;寫入為原子,不會讀到半檔).
-- 必要參數(`name`、`type`、`endpoint`、`symbol`)之錯誤訊息仍為舊格式`invalid name`等(未依V19改寫,不在本案).
+- 必要參數`endpoint`、`symbol`(K線函數與`downloadData`之各引數)之錯誤訊息仍為舊格式`invalid endpoint`等(`name`、`type`、`folder`、`fdData`已依W23改寫).

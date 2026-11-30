@@ -81,14 +81,25 @@ let parseRetryAfter = (response) => {
 
 
 /**
+ * K線端點之2xx回應是否合格：回應為陣列且各列皆為陣列(含空陣列)。classifyResult未給isData時之預設。
+ *
+ * @function isKlineData
+ * @param {*} data - 回應之內容
+ * @returns {Boolean} 回傳是否合格
+ */
+let isKlineData = (data) => isarr(data) && !some(data, (v) => !isarr(v))
+
+
+/**
  * 將一次請求之結果分類。
- * kind：'ok'(HTTP 2xx且回應為陣列、各列皆為陣列，含空陣列)、'invalidResponse'(HTTP 2xx而回應非陣列，例如代理或防火牆之HTML頁面)、'rateLimited'(429)、'banned'(418)、'blocked'(403)、'badRequest'(400，交易對、週期或參數有誤)、'httpError'(其餘之HTTP狀態)、'timeout'(逾時)、'network'(連線錯誤等無回應)。
+ * kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回應為陣列、各列皆為陣列，含空陣列)、'invalidResponse'(HTTP 2xx而回應不合格，例如代理或防火牆之HTML頁面)、'rateLimited'(429)、'banned'(418)、'blocked'(403)、'badRequest'(400，交易對、週期或參數有誤)、'httpError'(其餘之HTTP狀態)、'timeout'(逾時)、'network'(連線錯誤等無回應)。
  *
  * @function classifyResult
  * @param {Object} rr - requestOnce之回傳
+ * @param {Function} [isData=isKlineData] - 判定2xx回應之內容是否合格之函數(data) => Boolean，未給時為K線之形狀(isKlineData)；資金費率等物件之陣列之端點另給其判定函數
  * @returns {Object} 回傳物件 { kind, httpStatus, code, retryAfter, retry }，code為交易所錯誤回應之數字代碼(無則null)，retryAfter為Retry-After之毫秒數(無則null)，retry為是否重試
  */
-let classifyResult = (rr) => {
+let classifyResult = (rr, isData = isKlineData) => {
     if (rr.err) {
         let code = get(rr.err, 'code', null)
         if (typeof code !== 'string') {
@@ -107,7 +118,7 @@ let classifyResult = (rr) => {
     let s = response.status
     let data = response.data
     if (s >= 200 && s < 300) {
-        if (isarr(data) && !some(data, (v) => !isarr(v))) {
+        if (isData(data)) {
             return { kind: 'ok', httpStatus: s, code: null, retryAfter: null, retry: false }
         }
         return { kind: 'invalidResponse', httpStatus: s, code: null, retryAfter: null, retry: true }
@@ -133,30 +144,40 @@ let classifyResult = (rr) => {
 }
 
 
+//KLINE_SHAPE, K線端點之回應形狀(各列為陣列)與2xx回應後之頻率節制(等待100毫秒; 幣安limit: 2400 requests per minute)
+let KLINE_SHAPE = {
+    isData: isKlineData,
+    afterOk: () => delay(100),
+}
+
+
 /**
- * 以重試取得一段K線之回應(內部使用)。
+ * 以重試取得一次請求之合格回應(內部使用；K線端點經requestKlines，資金費率端點另給形狀)。
  * 第i次重試前等待timeRetry*3^(i-1)毫秒(不超過timeRetryMax)；429附Retry-After者改等其值，超過timeRetryMax則不再重試。
  * 418(IP封鎖)、429而不再重試(超過上限或用盡重試)、或403(防火牆封鎖)用盡重試時於ctx.halted標記，令呼叫端停止送出本次執行之後續請求(續送會延長封鎖)。
- * 2xx回應之後等待100毫秒(同既有之頻率節制)；ctx.reachable於取得任何2xx陣列回應時設為true(同一K線端點於本次執行有正常回答，供呼叫端判定錯誤回應是否算有效觀察)。
+ * 2xx回應之後呼叫shape.afterOk(K線為等待100毫秒，同既有之頻率節制；未給則不等)；ctx.reachable於取得任何合格之2xx回應時設為true(同一端點於本次執行有正常回答，供呼叫端判定錯誤回應是否算有效觀察)。
  *
  * @async
- * @function requestKlines
- * @param {String} endpoint - K線端點
+ * @function requestRows
+ * @param {String} endpoint - 端點
  * @param {Object} params - 查詢參數
  * @param {Object} fo - getFetchOpts之回傳
  * @param {Object} [ctx={}] - 本次執行之狀態 { reachable, halted, haltKind }
  * @param {Object} [hooks={}] - { onAttempt(response, c), log(msg) }，onAttempt於每次請求後呼叫
- * @returns {Promise} resolve回傳 { kind, httpStatus, code, attempts, response, data }，kind見classifyResult，data於kind為'ok'時為回應陣列，否則為null
+ * @param {Object} [shape=KLINE_SHAPE] - 端點之形狀 { isData(data, params), afterOk(), send(request) }：isData判定2xx回應之內容是否合格(不合格為'invalidResponse'而重試)；afterOk於每次2xx回應後呼叫並等待其完成(null則不呼叫)；send選填，給了則每次請求(含重試)皆經send(request)送出(request為送出一次請求之函數)，供端點節制送出之頻率，未給則直接送出
+ * @returns {Promise} resolve回傳 { kind, httpStatus, code, attempts, response, data }，kind見classifyResult，data於kind為'ok'時為回應之內容，否則為null
  */
-let requestKlines = async (endpoint, params, fo, ctx = {}, hooks = {}) => {
+let requestRows = async (endpoint, params, fo, ctx = {}, hooks = {}, shape = KLINE_SHAPE) => {
+    let isData = (data) => shape.isData(data, params)
+    let request = () => requestOnce(endpoint, params, fo.timeRequest)
     let attempts = 0
     let c = null
     let rr = null
     let i = 0
     while (true) {
-        rr = await requestOnce(endpoint, params, fo.timeRequest)
+        rr = shape.send ? await shape.send(request) : await request()
         attempts++
-        c = classifyResult(rr)
+        c = classifyResult(rr, isData)
         if (c.kind === 'ok') {
             ctx.reachable = true
         }
@@ -164,7 +185,9 @@ let requestKlines = async (endpoint, params, fo, ctx = {}, hooks = {}) => {
             hooks.onAttempt(rr.response, c)
         }
         if (rr.response && rr.response.status >= 200 && rr.response.status < 300) {
-            await delay(100) //幣安limit: 2400 requests per minute
+            if (shape.afterOk) {
+                await shape.afterOk()
+            }
         }
         if (c.kind === 'ok') {
             break
@@ -210,5 +233,20 @@ let requestKlines = async (endpoint, params, fo, ctx = {}, hooks = {}) => {
 }
 
 
-export { getFetchOpts, classifyResult, requestKlines }
+/**
+ * 以重試取得一段K線之回應(內部使用)：requestRows配K線之形狀(回應為陣列且各列皆為陣列；2xx回應之後等待100毫秒)。
+ *
+ * @async
+ * @function requestKlines
+ * @param {String} endpoint - K線端點
+ * @param {Object} params - 查詢參數
+ * @param {Object} fo - getFetchOpts之回傳
+ * @param {Object} [ctx={}] - 本次執行之狀態 { reachable, halted, haltKind }
+ * @param {Object} [hooks={}] - { onAttempt(response, c), log(msg) }，onAttempt於每次請求後呼叫
+ * @returns {Promise} resolve回傳 { kind, httpStatus, code, attempts, response, data }，kind見classifyResult，data於kind為'ok'時為回應陣列，否則為null
+ */
+let requestKlines = (endpoint, params, fo, ctx, hooks) => requestRows(endpoint, params, fo, ctx, hooks, KLINE_SHAPE)
+
+
+export { FETCH_OPTS, getFetchOpts, isKlineData, classifyResult, requestRows, requestKlines }
 export default requestKlines

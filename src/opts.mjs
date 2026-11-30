@@ -25,5 +25,22 @@ let readIntOpt = (opt, key, spec) => {
 }
 
 
-export { readIntOpt }
+//TIME_SYNC_DEF, 同步間隔(毫秒)之預設
+let TIME_SYNC_DEF = 60 * 1000
+
+/**
+ * 讀取定時同步任務之opt.timeSyncInterval(內部使用；syncData與syncFunding之單一判定)：須為1~2147483647之整數(超過者setInterval會改以1毫秒觸發)，數字或以wsemi之iseint認可之十進位數字字串('0x10'、'1000.0000000000000001'等寫法無效)，字串轉為數值；undefined與null視為未給(用預設60000)，給了而無效改用預設、不拋錯(opt.debug為true時警告，不含傳入之值)。每次呼叫只讀一次。
+ *
+ * @function readTimeSyncInterval
+ * @param {Function} rd - wsemi之getOptReader所回傳之讀取函數(其tag為'w-dwdata-binance <函數名>')
+ * @returns {Number} 回傳毫秒數
+ */
+let readTimeSyncInterval = (rd) => {
+    let check = (v) => iseint(v, { use: 'timer', min: 1 })
+    let v = rd('timeSyncInterval', undefined, check, 'an integer from 1 to 2147483647', `${TIME_SYNC_DEF}`)
+    return v === undefined ? TIME_SYNC_DEF : Number(v) //未給或無效時rd回傳預設(undefined); 數字字串依iseint之取值方式轉數值
+}
+
+
+export { readIntOpt, readTimeSyncInterval }
 export default readIntOpt

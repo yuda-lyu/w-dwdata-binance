@@ -12,6 +12,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import { getIntervals, ANCHOR_SEC } from './intervals.mjs'
 import readIntOpt from './opts.mjs'
+import { checkPathRoot, checkPathName } from './checkPaths.mjs'
 
 
 ot.extend(utc)
@@ -592,10 +593,10 @@ let readCsvOpens = (fp, timeZone) => {
  * 直接下載者folder為週期鍵(如'4hr')；合併者之基底為getIntervalPlan回傳之baseKey。紀錄檔不合格者整檔視為無紀錄。
  *
  * @function readGaps
- * @param {String} fdData - 儲存的根資料夾路徑(同saveData之opt.fdData)
- * @param {String} name - 資料名稱分類
- * @param {String} type - 資料類型分類
- * @param {String} folder - 資料夾名(週期鍵或baseKey)
+ * @param {String} fdData - 儲存的根資料夾路徑(同saveData之opt.fdData)；非空字串且不含NUL
+ * @param {String} name - 資料名稱分類；儲存路徑之一段(單一資料夾名，規則同saveData)
+ * @param {String} type - 資料類型分類；儲存路徑之一段(單一資料夾名，規則同saveData)
+ * @param {String} folder - 資料夾名(週期鍵或baseKey)；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @returns {Array} 回傳陣列，各元素為 { tag, from, to, n, state, validCount, firstValid, lastValid, lastKind, lastHttpStatus, lastCode, uncounted, lastUncountedKind, markedAt }，依分段與起點排序，資料夾或紀錄檔不存在、或紀錄檔不合格時為空陣列
  * @example
  *
@@ -606,18 +607,10 @@ let readCsvOpens = (fp, timeZone) => {
  *
  */
 let readGaps = (fdData, name, type, folder) => {
-    if (!isestr(fdData)) {
-        throw new Error('invalid fdData')
-    }
-    if (!isestr(name)) {
-        throw new Error('invalid name')
-    }
-    if (!isestr(type)) {
-        throw new Error('invalid type')
-    }
-    if (!isestr(folder)) {
-        throw new Error('invalid folder')
-    }
+    checkPathRoot(fdData, 'fdData')
+    checkPathName(name, 'name')
+    checkPathName(type, 'type')
+    checkPathName(folder, 'folder')
     let p = parseGapFile(fpGapsOf(path.resolve(fdData, name, type, folder)))
     if (p === null) {
         return []

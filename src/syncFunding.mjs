@@ -1,0 +1,106 @@
+import ot from 'dayjs'
+import utc from 'dayjs/plugin/utc.js'
+import timezone from 'dayjs/plugin/timezone.js'
+import saveFunding from './saveFunding.mjs'
+import { checkStr, checkEndpoint, checkOpt, readTimeZone, readDayStart, readFdData, readRunOpts } from './fundingCommon.mjs'
+import { checkPathName } from './checkPaths.mjs'
+
+
+ot.extend(utc)
+ot.extend(timezone)
+
+
+/**
+ * 建立一個定時同步資金費率之任務，定期呼叫 saveFunding(自已存之末筆續抓)。可啟動與停止。
+ * 建立時即檢查name、type、endpoint、symbol、opt、dayStart、timeZone、fdData，無效即拋(未啟動計時器)；執行參數(limit、timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLog、timeSyncInterval)給了而無效改用預設，透傳給saveFunding者為轉換後之數值。前一輪未結束時略過該次觸發。同一行程內多個同步任務之請求排隊逐一送出(見downloadFunding之頻率)。
+ *
+ * @function syncFunding
+ * @param {String} name - 資料名稱分類，例如幣種(如 BTC)；儲存路徑之一段(單一資料夾名，規則同saveData)
+ * @param {String} type - 資料類型分類，例如 'funding'；儲存路徑之一段(單一資料夾名，規則同saveData)
+ * @param {String} endpoint - 資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'
+ * @param {String} symbol - 交易對(如 'BTCUSDT')
+ * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
+ * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日，透傳給saveFunding；給了而無效即拋
+ * @param {String} [opt.timeZone='Asia/Taipei'] - 時區，透傳給saveFunding；給了而無效即拋
+ * @param {String} [opt.fdData='./data'] - 資料儲存的根資料夾；給了而無效即拋
+ * @param {Integer} [opt.timeSyncInterval=60000] - 同步間隔(毫秒，正整數，上限2147483647)，預設1分鐘
+ * @param {Integer} [opt.limit=1000] - 每頁筆數，透傳給saveFunding
+ * @param {Integer} [opt.timeRequestGap=3500] - 相鄰兩次請求至少相隔之毫秒數，透傳給saveFunding
+ * @param {Integer} [opt.retryTimes=3] - 請求失敗後之重試次數，透傳給saveFunding
+ * @param {Integer} [opt.timeRetry=1000] - 重試之間隔基數(毫秒)，透傳給saveFunding
+ * @param {Integer} [opt.timeRetryMax=60000] - 每次等待之上限(毫秒)，透傳給saveFunding
+ * @param {Integer} [opt.timeRequest=30000] - 單一請求之逾時(毫秒)，透傳給saveFunding
+ * @param {Boolean} [opt.useShowLog=false] - 是否顯示同步執行與完成的log
+ * @param {Boolean} [opt.debug=false] - 執行參數因無效而改用預設時是否輸出警告
+ * @param {Function} [opt.funLog] - 警告之出口(未給用console.warn)
+ * @returns {Object} 返回一個控制物件 { run, stop }
+ */
+let syncFunding = (name, type, endpoint, symbol, opt = {}) => {
+
+    //check
+    checkPathName(name, 'name')
+    checkPathName(type, 'type')
+    checkEndpoint(endpoint)
+    checkStr(symbol, 'symbol')
+    opt = checkOpt(opt)
+
+    //決定資料口徑與寫入目標之選項, 建立時即檢查(無效即拋, 先於啟動任何計時器)
+    let dayStart = readDayStart(opt)
+    let timeZone = readTimeZone(opt, dayStart)
+    let fdData = readFdData(opt)
+
+    //執行參數(給了而無效改用預設), 透傳轉換後之數值
+    let { fo, fu, useShowLog, timeSyncInterval } = readRunOpts('syncFunding', opt)
+
+    let t = null
+    let b = false
+    let core = () => {
+        if (b) {
+            return
+        }
+        b = true
+        if (useShowLog) {
+            console.log('syncFunding run...', ot().tz(timeZone).format('YYYY-MM-DDTHH:mm:ss'))
+        }
+        saveFunding(name, type, endpoint, symbol, {
+            dayStart,
+            timeZone,
+            fdData,
+            useShowLog,
+            limit: fu.limit,
+            timeRequestGap: fu.timeRequestGap,
+            retryTimes: fo.retryTimes,
+            timeRetry: fo.timeRetry,
+            timeRetryMax: fo.timeRetryMax,
+            timeRequest: fo.timeRequest,
+        })
+            .catch((err) => {
+                console.log('err', err)
+            })
+            .finally(() => {
+                b = false
+                if (useShowLog) {
+                    console.log('syncFunding finish')
+                }
+            })
+    }
+
+    let run = () => {
+        core()
+        t = setInterval(() => {
+            core()
+        }, timeSyncInterval)
+    }
+
+    let stop = () => {
+        clearInterval(t)
+    }
+
+    return {
+        run,
+        stop,
+    }
+}
+
+
+export default syncFunding

@@ -268,8 +268,9 @@ describe('unit-gaps', function() {
         //紀錄檔不合格(整檔視為無紀錄)
         fs.writeFileSync(fpGapsOf(fd), 'broken', 'utf8')
         assert.deepStrictEqual(readGaps(fdRoot, 'N', 'price', '4hr'), [])
-        for (let [args, msg] of [[['', 'N', 'p', 'f'], 'invalid fdData'], [[fdRoot, '', 'p', 'f'], 'invalid name'], [[fdRoot, 'N', '', 'f'], 'invalid type'], [[fdRoot, 'N', 'p', ''], 'invalid folder']]) {
-            assert.throws(() => readGaps(...args), (err) => err.message === msg)
+        //W23: 訊息為'invalid <名稱>: must <規則>'
+        for (let [args, k] of [[['', 'N', 'p', 'f'], 'fdData'], [[fdRoot, '', 'p', 'f'], 'name'], [[fdRoot, 'N', '', 'f'], 'type'], [[fdRoot, 'N', 'p', ''], 'folder']]) {
+            assert.throws(() => readGaps(...args), (err) => err.message === `invalid ${k}: must be a non-empty string`)
         }
     })
 

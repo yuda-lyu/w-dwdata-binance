@@ -1,0 +1,442 @@
+import assert from 'assert'
+import fs from 'fs'
+import path from 'path'
+import http from 'http'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
+import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import { FUNDING_FOLDER } from '../src/saveFunding.mjs'
+
+
+//規格: sgud/rule/rulebook.md W23(組成路徑之參數: 各入口同一判定, 先於任何連網、建夾、寫檔、啟動計時器)、W11(syncData之同步間隔); README〈Breaking changes〉
+
+let fdRoot = path.resolve('./test/_tmp/api-entrances')
+
+//deep, 根資料夾置於多層之下: 即使判定失效, '..'類之值仍落在測試夾之內
+let deep = path.join(fdRoot, 'a', 'b', 'c', 'data')
+
+let wdd = WDwdataBinace()
+
+let SEG = (k) => `invalid ${k}: must be a single folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
+
+//recent, 昨日(UTC), 使需下載之分段只有最近者
+let recent = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+
+//BAD_ALL, [值, 固定訊息之函數]: 規格W23所列之各類別
+let BAD_ALL = [
+    ...[undefined, null, '', 7, true, ['a'], {}].map((v) => [v, (k) => `invalid ${k}: must be a non-empty string`]),
+    ...['a\0b', '..\0'].map((v) => [v, (k) => `invalid ${k}: must not contain a NUL character`]),
+    ...[
+        'a/b', 'a\\b', '/SECRET', 'x/', './x', //分隔字元
+        '.', '..', //.與..
+        '../x', '..\\..\\x', 'x/..', //..段
+        'CON', 'nul', 'Com1', 'lpt9', 'AUX', 'PRN', 'COM0', 'CONIN$', 'COM¹', //保留裝置名
+        'NUL.txt', 'con.a.b', 'CON .x', //保留裝置名含副檔名
+        'D:', 'Z:x', 'c:foo', 'a:b', //冒號
+        'a<b', 'a|b', 'a?b', 'a\tb', 'a\u0001b', //Windows不允許之字元與控制字元
+        'BTC.', 'BTC ', '...', '.. ', //尾端點或空白
+    ].map((v) => [v, SEG]),
+]
+
+//LEGAL, 合格值之代表(含看似保留名而非者、含點者、非ASCII)
+let LEGAL = ['BTC', '1000PEPE', 'BTC-USDT', 'a..b', '..a', '.hidden', 'a b', 'CONSOLE', 'COM10', 'x.con', '比特幣', 'fundingRate']
+
+describe('api-entrances', function() {
+    let server = null
+    let reqs = 0
+    let ep = () => `http://127.0.0.1:${server.address().port}/klines`
+    let fsOrig = {}
+    let writes = []
+
+    //guardFs, 記錄寫入類之fs呼叫; 落點在測試夾之外者拒絕執行(判定失效時亦不寫到他處)
+    let guardFs = () => {
+        writes = []
+        for (let k of ['mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync', 'utimesSync', 'rmdirSync', 'appendFileSync']) {
+            fsOrig[k] = fs[k]
+            fs[k] = (...a) => {
+                let ps = k === 'renameSync' ? [a[0], a[1]] : [a[0]]
+                for (let p of ps) {
+                    let r = path.resolve(String(p)).toLowerCase()
+                    writes.push(`${k} ${r}`)
+                    if (!r.startsWith(`${fdRoot}${path.sep}`.toLowerCase())) {
+                        throw new Error(`test guard: write outside the test folder (${k})`)
+                    }
+                }
+                return fsOrig[k](...a)
+            }
+        }
+    }
+    let unguardFs = () => {
+        for (let k of Object.keys(fsOrig)) {
+            fs[k] = fsOrig[k]
+        }
+        fsOrig = {}
+    }
+
+    //spyTimers, 以記錄取代setInterval與clearInterval(不啟動真計時器)
+    let spyTimers = () => {
+        let si = globalThis.setInterval
+        let ci = globalThis.clearInterval
+        let delays = []
+        globalThis.setInterval = (fn, ms) => {
+            delays.push(ms)
+            return 1
+        }
+        globalThis.clearInterval = () => {}
+        return {
+            delays,
+            restore: () => {
+                globalThis.setInterval = si
+                globalThis.clearInterval = ci
+            },
+        }
+    }
+
+    //captureLog, 收集console.log; waitFor(text, n)等第n次出現首引數為text者(防懸置上限30秒)
+    let captureLog = () => {
+        let log = console.log
+        let seen = []
+        let waiters = []
+        let count = (text) => seen.filter((a) => a[0] === text).length
+        console.log = (...a) => {
+            seen.push(a)
+            for (let w of waiters) {
+                if (count(w.text) >= w.n) {
+                    w.resolve()
+                }
+            }
+        }
+        return {
+            seen,
+            waitFor: (text, n) => new Promise((resolve, reject) => {
+                let guard = setTimeout(() => reject(new Error(`timeout waiting for ${text}`)), 30 * 1000)
+                let done = () => {
+                    clearTimeout(guard)
+                    resolve()
+                }
+                if (count(text) >= n) {
+                    done()
+                    return
+                }
+                waiters.push({ text, n, resolve: done })
+            }),
+            restore: () => {
+                console.log = log
+            },
+        }
+    }
+
+    //ENTRIES, 各公開入口: segs為路徑之一段之參數, async者以reject回報(不得同步拋), 其餘同步throw
+    let ENTRIES = [
+        {
+            id: 'saveData(直接下載)',
+            async: true,
+            segs: ['name', 'type'],
+            call: (a) => wdd.saveData(a.name, a.type, ep(), 'TESTUSDT', '4hr', { fdData: a.fdData, dayStart: recent, timeZone: 'UTC' }),
+        },
+        {
+            id: 'saveData(合併)',
+            async: true,
+            segs: ['name', 'type'],
+            call: (a) => wdd.saveData(a.name, a.type, ep(), 'TESTUSDT', '1day', { fdData: a.fdData, dayStart: recent, timeZone: 'Asia/Taipei' }),
+        },
+        {
+            id: 'syncData',
+            segs: ['name', 'type'],
+            call: (a) => wdd.syncData(a.name, a.type, ep(), 'TESTUSDT', { fdData: a.fdData, dayStart: recent }),
+        },
+        {
+            id: 'saveFunding',
+            async: true,
+            segs: ['name', 'type'],
+            call: (a) => wdd.saveFunding(a.name, a.type, ep(), 'TESTUSDT', { fdData: a.fdData, dayStart: recent, timeRequestGap: 0, retryTimes: 0 }),
+        },
+        {
+            id: 'syncFunding',
+            segs: ['name', 'type'],
+            call: (a) => wdd.syncFunding(a.name, a.type, ep(), 'TESTUSDT', { fdData: a.fdData, dayStart: recent }),
+        },
+        {
+            id: 'readFunding',
+            segs: ['name', 'type'],
+            call: (a) => wdd.readFunding(a.fdData, a.name, a.type),
+        },
+        {
+            id: 'readGaps',
+            segs: ['name', 'type', 'folder'],
+            call: (a) => wdd.readGaps(a.fdData, a.name, a.type, a.folder),
+        },
+    ]
+
+    //refused, 斷言該呼叫以固定訊息拒絕(async者reject且不同步拋, 其餘同步throw)
+    let refused = async (en, args, msg, tag) => {
+        let is = (e) => {
+            assert.strictEqual(e.message, msg, tag)
+            return true
+        }
+        if (en.async) {
+            let p = null
+            assert.doesNotThrow(() => {
+                p = en.call(args)
+            }, `${tag} 不得同步拋`)
+            await assert.rejects(p, is, tag)
+        }
+        else {
+            assert.throws(() => en.call(args), is, tag)
+        }
+    }
+
+    before(async function() {
+        fs.rmSync(fdRoot, { recursive: true, force: true })
+        fs.mkdirSync(fdRoot, { recursive: true })
+        server = http.createServer((req, res) => {
+            reqs++
+            res.writeHead(200, { 'content-type': 'application/json' })
+            res.end('[]')
+        })
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    })
+
+    after(async function() {
+        await new Promise((resolve) => server.close(resolve))
+        fs.rmSync(fdRoot, { recursive: true, force: true })
+    })
+
+    afterEach(function() {
+        unguardFs()
+    })
+
+    it('N1 各入口 × 各路徑參數 × 各類不合格值: 固定訊息(不帶值)拒絕, 不連網、不建夾、不寫檔、未啟動計時器', async function() {
+        //W23: name、type、readGaps之folder; 先於任何副作用
+        let t = spyTimers()
+        let log = captureLog()
+        let n = 0
+        reqs = 0
+        guardFs()
+        try {
+            for (let en of ENTRIES) {
+                for (let k of en.segs) {
+                    for (let [i, [v, msg]] of BAD_ALL.entries()) {
+                        let args = { name: 'BTC', type: 'price', folder: '4hr', fdData: deep, [k]: v }
+                        await refused(en, args, msg(k), `${en.id} ${k} 第${i}案 ${JSON.stringify(v)}`)
+                        n++
+                    }
+                }
+            }
+        }
+        finally {
+            unguardFs()
+            log.restore()
+            t.restore()
+        }
+        assert.strictEqual(n, 15 * BAD_ALL.length, '前提: 入口與參數之組合數')
+        assert.deepStrictEqual([reqs, writes, t.delays, fs.existsSync(path.join(fdRoot, 'a'))], [0, [], [], false])
+    })
+
+    it('N2 各入口之根資料夾給了而無效(非字串、空字串、含NUL、讀取拋錯)即拒(K線與資金費率同一判定), 不連網、不建夾、不寫檔、未啟動計時器', async function() {
+        //W23: opt.fdData(寫入目標)給了而無效即拒(輸入參數之檢測機制 §11); readFunding與readGaps之fdData為必要參數, undefined與null亦拒
+        let t = spyTimers()
+        let log = captureLog()
+        let n = 0
+        reqs = 0
+        guardFs()
+        try {
+            let nul = `${deep}\0SECRET`
+            for (let en of ENTRIES) {
+                let required = en.id === 'readFunding' || en.id === 'readGaps'
+                let key = required ? 'fdData' : 'opt.fdData'
+                await refused(en, { name: 'BTC', type: 'price', folder: '4hr', fdData: nul }, `invalid ${key}: must not contain a NUL character`, en.id)
+                let vs = ['', 0, 7, NaN, true, false, [], ['x'], [deep], {}, new String(deep), () => deep] //eslint-disable-line no-new-wrappers
+                if (required) {
+                    vs.push(undefined, null)
+                }
+                for (let [i, v] of vs.entries()) {
+                    await refused(en, { name: 'BTC', type: 'price', folder: '4hr', fdData: v }, `invalid ${key}: must be a non-empty string`, `${en.id} 第${i}案`)
+                    n++
+                }
+            }
+            //讀取拋錯(存取器)之opt.fdData: 固定訊息, 不帶原錯誤之文字
+            let bad = () => Object.defineProperty({ dayStart: recent, timeZone: 'UTC' }, 'fdData', {
+                enumerable: true,
+                get() {
+                    throw new Error('SECRET-GETTER')
+                },
+            })
+            let calls = [
+                { id: 'saveData(直接下載)', async: true, call: () => wdd.saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', bad()) },
+                { id: 'saveData(合併)', async: true, call: () => wdd.saveData('BTC', 'price', ep(), 'TESTUSDT', '1day', bad()) },
+                { id: 'syncData', call: () => wdd.syncData('BTC', 'price', ep(), 'TESTUSDT', bad()) },
+                { id: 'saveFunding', async: true, call: () => wdd.saveFunding('BTC', 'funding', ep(), 'TESTUSDT', bad()) },
+                { id: 'syncFunding', call: () => wdd.syncFunding('BTC', 'funding', ep(), 'TESTUSDT', bad()) },
+            ]
+            for (let en of calls) {
+                await refused(en, {}, 'invalid opt.fdData: must be a non-empty string', `${en.id} 讀取拋錯`)
+            }
+        }
+        finally {
+            unguardFs()
+            log.restore()
+            t.restore()
+        }
+        assert.strictEqual(n, 7 * 12 + 2 * 2, '前提: 入口與無效值之組合數')
+        assert.deepStrictEqual([reqs, writes, t.delays, fs.existsSync(path.join(fdRoot, 'a'))], [0, [], [], false])
+    })
+
+    it('N2b opt.fdData為undefined與null(含未列此鍵)視為未給, K線寫到<工作目錄>/data', async function() {
+        //W23: undefined與null視為未給(輸入參數之檢測機制 K3); 工作目錄暫移至測試夾, 免寫到版控內之位置
+        let t = spyTimers()
+        let log = captureLog()
+        let cwd = process.cwd()
+        let here = path.join(fdRoot, 'cwd')
+        fs.mkdirSync(here, { recursive: true })
+        let opts = { absent: {}, undef: { fdData: undefined }, nul: { fdData: null } }
+        reqs = 0
+        try {
+            process.chdir(here)
+            for (let [id, o] of Object.entries(opts)) {
+                await wdd.saveData(`a${id}`, 'price', ep(), 'TESTUSDT', '4hr', { dayStart: recent, timeZone: 'UTC', useDryRun: true, ...o })
+                assert.strictEqual(fs.statSync(path.join(here, 'data', `a${id}`, 'price', '4hr')).isDirectory(), true, `saveData ${id}`)
+                await wdd.saveData(`b${id}`, 'price', ep(), 'TESTUSDT', '1day', { dayStart: recent, timeZone: 'Asia/Taipei', useDryRun: true, ...o })
+                assert.strictEqual(fs.statSync(path.join(here, 'data', `b${id}`, 'price', '8hr_tz+0800_d' + recent.replace(/-/g, ''))).isDirectory(), true, `saveData(合併) ${id}`)
+                let p = wdd.syncData(`c${id}`, 'price', ep(), 'TESTUSDT', { dayStart: recent, timeZone: 'UTC', interval: '4hr', useShowLog: true, ...o })
+                p.run()
+                p.stop()
+                await log.waitFor('syncData finish', t.delays.length)
+                assert.strictEqual(fs.statSync(path.join(here, 'data', `c${id}`, 'price', '4hr')).isDirectory(), true, `syncData ${id}`)
+            }
+        }
+        finally {
+            process.chdir(cwd)
+            log.restore()
+            t.restore()
+        }
+        assert.ok(reqs > 0, '前提: syncData有實際請求')
+    })
+
+    it('N3 合格值於各入口照常執行, 落點為<fdData>/<name>/<type>/之下', async function() {
+        //W23: 合法值行為不變
+        let t = spyTimers()
+        let log = captureLog()
+        let fdData = path.join(fdRoot, 'legal')
+        reqs = 0
+        try {
+            for (let [i, v] of LEGAL.entries()) {
+                for (let k of ['name', 'type']) {
+                    let a = { name: `n${i}`, type: `t${i}`, folder: '4hr', fdData, [k]: v }
+                    await wdd.saveData(a.name, a.type, ep(), 'TESTUSDT', '4hr', { fdData, dayStart: recent, timeZone: 'UTC', useDryRun: true })
+                    assert.strictEqual(fs.statSync(path.join(fdData, a.name, a.type, '4hr')).isDirectory(), true, `saveData ${k} ${v}`)
+                    let r = await wdd.saveFunding(a.name, a.type, ep(), 'TESTUSDT', { fdData, dayStart: recent, timeRequestGap: 0 })
+                    assert.deepStrictEqual([r.complete, r.fd], [true, path.join(fdData, a.name, a.type, FUNDING_FOLDER)], `saveFunding ${k} ${v}`)
+                    wdd.syncData(a.name, a.type, ep(), 'TESTUSDT', { fdData, dayStart: recent })
+                    wdd.syncFunding(a.name, a.type, ep(), 'TESTUSDT', { fdData, dayStart: recent })
+                    assert.deepStrictEqual(wdd.readFunding(fdData, a.name, a.type), [], `readFunding ${k} ${v}`)
+                    assert.deepStrictEqual(wdd.readGaps(fdData, a.name, a.type, a.folder), [], `readGaps ${k} ${v}`)
+                }
+                assert.deepStrictEqual(wdd.readGaps(fdData, 'BTC', 'price', v), [], `readGaps folder ${v}`)
+            }
+            for (let v of ['1day_tz+0800_d20200101_from8hr', '8hr_tz-0500_d20200101']) {
+                assert.deepStrictEqual(wdd.readGaps(fdData, 'BTC', 'price', v), [], v)
+            }
+        }
+        finally {
+            log.restore()
+            t.restore()
+        }
+        assert.strictEqual(reqs, LEGAL.length * 2, '乾跑不連網; 每次saveFunding一次請求')
+    })
+
+    it('N4 K線之opt.fdData: saveData只讀一次, 檢查之值即建夾與合併所用之值', async function() {
+        //W23: 檢查與使用同一值
+        let log = captureLog()
+        try {
+            for (let [iv, timeZone, folders] of [['4hr', 'UTC', 1], ['1day', 'Asia/Taipei', 2]]) {
+                let first = path.join(fdRoot, `once-${iv}`)
+                let later = path.join(fdRoot, `once-${iv}-later`)
+                let n = 0
+                let opt = { dayStart: recent, timeZone }
+                Object.defineProperty(opt, 'fdData', {
+                    enumerable: true,
+                    get() {
+                        n++
+                        return n === 1 ? first : later
+                    },
+                })
+                await wdd.saveData('BTC', 'price', ep(), 'TESTUSDT', iv, opt)
+                assert.strictEqual(n, 1, `${iv} 讀取次數`)
+                assert.strictEqual(fs.readdirSync(path.join(first, 'BTC', 'price')).length, folders, `${iv} 資料夾數`)
+                assert.strictEqual(fs.existsSync(later), false, `${iv} 未使用其後之值`)
+            }
+        }
+        finally {
+            log.restore()
+        }
+    })
+
+    it('N5 syncData與syncFunding之同步間隔同一判定: 十進位整數1~2147483647(含數字字串)用之; 超出、非十進位整數之寫法與其他無效值用60000', async function() {
+        //W11: 超過計時器上限者setInterval會改以1毫秒觸發; 數字字串指十進位(輸入參數之檢測機制 K4、§3.1); 兩入口一致
+        let t = spyTimers()
+        let log = captureLog()
+        let cases = [
+            [undefined, 60000], [null, 60000], [2147483648, 60000], [3000000000, 60000], ['3000000000', 60000], [1e21, 60000], [Infinity, 60000], ['0x80000000', 60000],
+            [0, 60000], [-1, 60000], ['abc', 60000], [1.5, 60000], ['1.5', 60000],
+            ['0x10', 60000], [' 0X10 ', 60000], ['0b11', 60000], ['0o17', 60000], ['0x7FFFFFFF', 60000], //非十進位
+            ['1000.0000000000000001', 60000], ['0.9999999999999999999', 60000], ['2147483647.0000000001', 60000], ['2147483646.9999999999', 60000], //轉換後遺失精度(原值非整數)
+            [2147483647, 2147483647], ['2147483647', 2147483647], [1, 1], [5000, 5000], ['5000', 5000], [' 600000 ', 600000], ['+7', 7], ['000012', 12], ['1E+3', 1000], ['1000.0', 1000], ['.5e1', 5], //十進位
+        ]
+        let entries = [
+            ['syncData', (v) => wdd.syncData('S', 'price', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync'), dayStart: recent, timeZone: 'UTC', interval: '1day', useShowLog: true, timeSyncInterval: v })],
+            ['syncFunding', (v) => wdd.syncFunding('S', 'funding', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync'), dayStart: recent, timeRequestGap: 0, useShowLog: true, timeSyncInterval: v })],
+        ]
+        try {
+            for (let [id, make] of entries) {
+                t.delays.length = 0
+                for (let [v] of cases) {
+                    let p = make(v)
+                    p.run()
+                    p.stop()
+                    await log.waitFor(`${id} finish`, t.delays.length) //該輪結束才做下一案
+                }
+                assert.deepStrictEqual(t.delays, cases.map(([, d]) => d), id)
+            }
+        }
+        finally {
+            log.restore()
+            t.restore()
+        }
+    })
+
+    it('N6 syncData之同步間隔無效且opt.debug時警告一次(固定訊息, 出口funLog或console.warn); 其餘不警告', function() {
+        //W11: opt.debug警告
+        let msg = '[w-dwdata-binance syncData] invalid opt.timeSyncInterval: must be an integer from 1 to 2147483647, using default 60000'
+        let warn = console.warn
+        let warns = []
+        console.warn = (m) => warns.push(m)
+        try {
+            let logs = []
+            let funLog = (m, o) => logs.push([m, o])
+            let make = (opt) => {
+                getOptReader.resetWarned()
+                logs.length = 0
+                warns.length = 0
+                wdd.syncData('S', 'price', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'warn'), ...opt })
+                return [logs.map((v) => v[0]), [...warns]]
+            }
+            assert.deepStrictEqual(make({ timeSyncInterval: 3000000000 }), [[], []])
+            assert.deepStrictEqual(make({ timeSyncInterval: 3000000000, debug: 'true', funLog }), [[], []])
+            assert.deepStrictEqual(make({ timeSyncInterval: 3000000000, debug: true }), [[], [msg]])
+            assert.deepStrictEqual(make({ timeSyncInterval: 3000000000, debug: true, funLog }), [[msg], []])
+            assert.deepStrictEqual(logs[0][1], { fn: 'w-dwdata-binance syncData', reason: 'invalid', key: 'timeSyncInterval' })
+            assert.deepStrictEqual(make({ timeSyncInterval: 'SECRET', debug: true, funLog }), [[msg], []])
+            for (let v of ['0x10', '0b11', '1000.0000000000000001']) {
+                assert.deepStrictEqual(make({ timeSyncInterval: v, debug: true, funLog }), [[msg], []], v)
+                assert.deepStrictEqual(make({ timeSyncInterval: v, funLog }), [[], []], `debug未開 ${v}`)
+            }
+            assert.deepStrictEqual(make({ timeSyncInterval: ' 600000 ', debug: true, funLog }), [[], []])
+            assert.deepStrictEqual(make({ timeSyncInterval: 2147483647, debug: true, funLog }), [[], []])
+            assert.deepStrictEqual(make({ debug: true, funLog }), [[], []])
+        }
+        finally {
+            console.warn = warn
+        }
+    })
+
+})

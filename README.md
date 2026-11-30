@@ -156,3 +156,133 @@ test()
 - `timeZone` 無效(IANA 時區名不被執行環境辨識、絕對值小於 30 分之非零偏移)時，改於任何連網、建夾、寫檔前拋 `invalid opt.timeZone: ...`(原於建立分段資料夾後才拋原生錯誤)。
 - `syncData` 於建立時即檢查 `interval`、`aggregateFrom`、`timeZone`，無效即拋(未啟動計時器)；原為每輪於 `saveData` 失敗而只印錯誤。
 - 重試、暫無數據與缺根之標註(相對於 1.0.61；請求皆成功且沒有缺根時，請求(含標頭)、檔案(名稱、內容、修改時間)、console 輸出與回傳皆不變)：請求失敗時多送至多 3 次請求並等待(預設共約 13 秒；公開之 `downloadData` 亦然)；不回應者 30 秒逾時(原永久卡住)；HTTP 2xx 而回應非陣列者改為重試，每次嘗試各印一行 `invalid response for symbol[...]`(原印一次)；請求失敗之 console 訊息由印出整個錯誤物件改為 `can not get k-data for symbol[<交易對>] kind[...] status[...] code[...] attempts[...]`；418、429 超過上限或用盡重試、403 用盡重試、連續 3 段連線層失敗後不再送出本次之後續請求；有缺根之資料夾新增紀錄檔 `_gaps.json`(每資料夾一個)、`items[].reason` 改為 `'pending'`、回傳多 `failed`／`gaps`，標註後不再請求該段(原每輪重抓)；`aggregate.missing` 之 `'gap'` 元素於缺之基底根有紀錄或本次失敗時多 `cause`、`causes`(與 `validCount`、`firstValid`)；基底第一段請求失敗時其目標根改為列入 `missing`；`WDwdataBinace()` 多 `readGaps`。新選項之檢測：`noDataTimes`、`timeNoData` 給了而無效即拋 `invalid opt.<名稱>: must be <種類>`(`saveData` 為 reject、`syncData` 於建立時拋)，其餘新選項(`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`netFailTimes`)無效改用預設、`useResetGaps` 只有 `true` 為啟用；整數類接受數字字串並轉為數值。資料夾內除分段 CSV 外，可能多出 `_gaps.json`(讀取分段者請只取 `.csv`)。
+- **路徑參數收嚴與同步間隔**(相對於 1.0.80；合法值之請求(含標頭)、檔案(名稱、內容、修改時間)、console 輸出與回傳皆不變)：
+    - 組成儲存路徑之一段之參數——`name`、`type`(`saveData`、`syncData`、`readGaps`，及資金費率之 `saveFunding`、`syncFunding`、`readFunding`)與 `readGaps` 之 `folder`——須為單一資料夾名：非空字串，且不含 `/` 與反斜線、不為 `.` 與 `..`、不含 NUL 與其他控制字元、不含 `<>:"|?*`(冒號含磁碟機代號，如 `'D:'` 會使路徑離開 `fdData`)、尾端不為點或空白、不為 Windows 保留裝置名(`CON`、`PRN`、`AUX`、`NUL`、`CONIN$`、`CONOUT$`、`COM0`~`COM9`、`LPT0`~`LPT9` 與上標數字者；不分大小寫，含加副檔名者如 `nul.txt`)。各平台同一判定。
+    - 1.0.80 之 K 線函數接受這些值：例如 `'..'` 與 `'D:'` 使檔案寫到 `fdData` 以外之處，`'a/b'` 建出多層資料夾。原以分隔字元分子資料夾者，請把上層併入 `fdData`(例：`name: 'crypto/BTC'` 改為 `fdData: './data/crypto'`、`name: 'BTC'`，路徑相同)。
+    - `saveData`、`syncData` 之 `opt.fdData`(儲存之根資料夾)只有 `undefined` 與 `null` 視為未給而用 `'./data'`；給了而無效者拒絕：非字串(例如 `7`、`false`、陣列、物件、包裝物件)、空字串、含 NUL、讀取時拋錯(與資金費率函數相同)。1.0.80 把非字串與空字串靜默改為 `'./data'`、使資料寫到使用端未指定之處。`readGaps` 之 `fdData`(必要引數)為非字串、空字串或含 NUL 者拒絕。`fdData` 為使用端指定之路徑，可含分隔字元與 `..`。
+    - 拒絕先於任何連網、建夾、寫檔、啟動計時器：`saveData` 為 reject，`syncData`(未啟動計時器)與 `readGaps` 同步拋錯。訊息為 `invalid <名稱>: must be a non-empty string`、`invalid <名稱>: must not contain a NUL character` 或 `invalid <名稱>: must be a single folder name (...)`，不帶傳入之值。K 線函數之 `name`、`type`(與 `readGaps` 之 `fdData`、`folder`)非字串或空字串時，訊息由 `invalid name` 等改為上列格式。
+    - `syncData` 之 `opt.timeSyncInterval` 之判定改與 `syncFunding` 相同：須為 1 ~ 2147483647 之整數(數字，或十進位之數字字串且轉換後無精度遺失)，否則改用預設 60000。超過 2147483647 者(含數字字串)原使計時器每 1 毫秒觸發，形同不節制請求。1.0.80 另接受下列寫法並轉為整數，本版一律視為無效：
+        - 十六進位、二進位、八進位之字串，前後有空白者亦同：`'0x10'`(原用 16)、`'0X10'`(16)、`'0b11'`(3)、`'0o17'`(15)。
+        - 轉換為數字時遺失精度、原值並非整數之十進位字串：`'1000.0000000000000001'`(原用 1000)、`'0.9999999999999999999'`(1)、`'2147483646.9999999999'`(2147483647)、`'2147483647.0000000001'`(2147483647)。
+    - 其餘十進位寫法(如 `'5000'`、`' 600000 '`、`'+7'`、`'1E+3'`、`'1000.0'`、`'.5e1'`)之行為不變。`opt.debug` 為 `true` 時，因無效而改用預設者輸出警告(`opt.funLog` 或 `console.warn`，不含傳入之值)。
+    - 盤點既有呼叫是否受影響：確認各呼叫之 `name`、`type` 與 `readGaps` 之 `folder` 符合上列規則(本套件自訂之資料夾名，如週期鍵與 `getIntervalPlan` 之 `key`、`baseKey`，皆符合)；`opt.fdData` 之值來自設定檔、環境變數或命令列者，確認未給時為 `undefined` 或 `null`(空字串會被拒絕)；`syncData` 之 `opt.timeSyncInterval` 以字串傳入者，確認為十進位整數。
+
+## Funding rate history
+
+幣安 USDⓈ-M 永續合約之資金費率歷史(`GET https://fapi.binance.com/fapi/v1/fundingRate`，公開端點，不需 API 金鑰)。回應為物件之陣列 `[{ symbol, fundingTime, fundingRate, markPrice, rateType }]`，不是 K 線：
+
+- 結算之間隔不固定：多數交易對為 8 小時，部分交易對或期間為 4 小時或 1 小時(切換時另有 3 小時等零散之間隔)。
+- `fundingTime` 常晚於整點數毫秒。
+- `rateType` 為 `'Regular'`，或股利所產生之額外資金費率 `'Special'`。實測 `Special` 之筆晚於 `Regular` 之筆數毫秒至約 1 秒。
+
+故不能以筆數判定是否完整，亦不使用 K 線之缺根紀錄(`_gaps.json`)。本節之函數皆為新增；K 線函數之行為除〈[Breaking changes](#breaking-changes)〉所列者外不變。
+
+#### Example:
+> **Link:** [[dev source code](https://github.com/yuda-lyu/w-dwdata-binance/blob/master/g-fundingBTCUSDT.mjs)]
+```alias
+import WDwdataBinace from 'w-dwdata-binance'
+
+async function test() {
+
+    //wdd
+    let wdd = WDwdataBinace()
+
+    //USDⓈ-M永續合約之資金費率歷史
+    let endpoint = 'https://fapi.binance.com/fapi/v1/fundingRate'
+
+    //下載一段期間(依opt.timeZone; timeEnd含該秒)
+    let rs = await wdd.downloadFunding(endpoint, 'BTCUSDT', '2020-01-01T00:00:00', '2020-01-03T23:59:59', { timeZone: 'UTC' })
+    console.log(rs.length, rs[0])
+    // => 9 { time: '2020-01-01T00:00:00', timeMs: 1577836800000, rate: -0.00012359, rateText: '-0.00012359', markPrice: null, rateType: 'Regular' }
+
+    //依週期彙整(UTC之日)
+    console.log(wdd.aggregateFunding(rs, '1day', { timeZone: 'UTC' })[0])
+    // => { time: '2020-01-01T00:00:00', timeMs: 1577836800000, sum: -0.00034406, sumText: '-0.00034406', count: 3 }
+
+    //存至./data/BTC/funding/fundingRate/, 每分鐘自已存之末筆續抓
+    let p = wdd.syncFunding('BTC', 'funding', endpoint, 'BTCUSDT', { dayStart: '2020-01-01', useShowLog: true })
+    p.run()
+
+}
+test()
+```
+
+### API
+
+| 函數 | 作用 | 回傳 |
+|---|---|---|
+| `downloadFunding(endpoint, symbol, timeStart, timeEnd, opt)` | 下載期間內之全部紀錄(自動分頁) | Promise：紀錄之陣列(沒有紀錄為 `[]`)；某頁重試後仍失敗為 `undefined`(不回傳部分結果) |
+| `saveFunding(name, type, endpoint, symbol, opt)` | 存成月檔，並自已存之末筆續抓 | Promise：`{ fd, timeFrom, timeLast, added, segments: [{ tag, n, added }], complete }`，未取完時另含 `failed` |
+| `syncFunding(name, type, endpoint, symbol, opt)` | 每 `opt.timeSyncInterval` 毫秒呼叫一次 `saveFunding`；前一輪未結束時略過該輪 | `{ run, stop }` |
+| `readFunding(fdData, name, type, opt)` | 讀取已存之紀錄(不連網、不寫檔) | 紀錄之陣列；資料夾不存在為 `[]`；月檔不合格時拋 `invalid funding file: <檔名>` |
+| `aggregateFunding(records, interval, opt)` | 依週期彙整：某根之資金費率為結算時刻落在 `[開始, 結束)` 之各筆之和(與筆數) | `[{ time, timeMs, sum, sumText, count }]`，只列有結算之根 |
+
+五者亦掛於 `WDwdataBinace()` 回傳之物件。
+
+**紀錄**：`{ time, timeMs, rate, rateText, markPrice, rateType }`。`time` 為 `opt.timeZone` 之 `YYYY-MM-DDTHH:mm:ss`(毫秒捨去；確切時刻為 `timeMs`)。`rate` 為數值，`rateText` 為交易所之原字串(供十進位精確運算)。`markPrice` 為數值，交易所給空字串(早期之紀錄皆是)或未給時為 `null`。`rateType` 為 `'Regular'`、`'Special'`，未給時為 `null`。
+
+### Arguments
+
+| 引數 | 須為 |
+|---|---|
+| `endpoint` | `http` 或 `https` 網址 |
+| `symbol` | 非空字串 |
+| `timeStart`、`timeEnd` | `YYYY-MM-DDTHH:mm:ss`、存在之日期與時刻、年份 0100 以後，依 `opt.timeZone` 解讀。`timeEnd` 含至該秒之 `.999`，且不得早於 `timeStart` |
+| `name`、`type` | 單一資料夾名(儲存路徑之一段；規則與 K 線函數相同，見〈[Breaking changes](#breaking-changes)〉) |
+| `readFunding` 之 `fdData` | 非空字串且不含 NUL |
+| `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
+| `records` | 物件之陣列，各含 `timeMs`(安全整數或數字字串)與 `rateText`(不帶指數之十進位數字字串) |
+
+引數無效、`opt` 不是一般物件，或 `timeZone`、`dayStart`、`fdData`、`aggregateFrom` 無效者，於任何請求、建夾、寫檔**之前**拒絕：`downloadFunding` 與 `saveFunding` 為 reject，`syncFunding`(未啟動計時器)、`readFunding`、`aggregateFunding` 同步拋錯。訊息之格式為 `invalid <名稱>: must ...`，不帶傳入之值。
+
+### Options
+
+`undefined` 與 `null` 視為未給。整數類之選項亦接受數字字串。
+
+| 選項 | 預設 | 適用 | 意義 | 給了而無效 |
+|---|---|---|---|---|
+| `timeZone` | `'Asia/Taipei'` | 五者 | 時間字串、月檔之分月、各根之界線 | 拒絕(決定資料口徑) |
+| `dayStart` | `'2020-01-01'` | `saveFunding`、`syncFunding`、`aggregateFunding` | `saveFunding`：首次下載之起始日(`YYYY-MM-DD`)；`aggregateFunding`：檢查時區偏移之期間起始日 | 拒絕(決定資料口徑) |
+| `fdData` | `'./data'` | `saveFunding`、`syncFunding` | 儲存之根資料夾 | 拒絕(決定寫入位置) |
+| `aggregateFrom` | `'auto'` | `aggregateFunding` | 同 K 線(`getIntervalPlan`) | 拒絕(決定資料口徑) |
+| `limit` | 1000 | `downloadFunding`、`saveFunding`、`syncFunding` | 每頁筆數，整數 2 ~ 1000 | 改用預設 |
+| `timeRequestGap` | 3500 | 同上 | 前一次請求結束至下一次送出之最少毫秒數(0 ~ 2147483647；0 為不排隊) | 改用預設 |
+| `retryTimes` | 3 | 同上 | 每個請求之重試次數 | 改用預設 |
+| `timeRetry` | 1000 | 同上 | 退避之基數(毫秒；預設等 1、3、9 秒) | 改用預設 |
+| `timeRetryMax` | 60000 | 同上 | 單次等待之上限；`Retry-After` 超過者停止本次執行 | 改用預設 |
+| `timeRequest` | 30000 | 同上 | 單一請求之逾時(毫秒) | 改用預設 |
+| `timeSyncInterval` | 60000 | `syncFunding` | 各輪之間隔毫秒數(1 ~ 2147483647) | 改用預設 |
+| `useShowLog` | `false` | `downloadFunding`、`saveFunding`、`syncFunding` | 印出進度 | 改用預設 |
+| `debug` | `false` | 同上 | 上列標「改用預設」之選項被預設取代時輸出警告(不印傳入之值) | 非恰為 `true` 即不警告 |
+| `funLog` | `console.warn` | 同上，搭配 `debug` | 接收上述警告 | `console.warn` |
+
+### Behaviour
+
+- **分頁**：每頁送 `{ symbol, startTime, endTime, limit }`。`startTime` 至少為 1(交易所把 0 當成未給而回最新之紀錄)。下一頁自末筆之 `fundingTime` 起(含，同一時刻之第二筆不會遺漏)，已收到之紀錄(時刻與 `rateType` 皆同)略過。某頁不足 `limit` 筆即結束下載。
+- **不合格之回應與重試**：HTTP 2xx 而內容不合格(不是陣列、欄位型別錯誤、時刻倒退或超出請求之起訖、兩筆之時刻與 `rateType` 皆同、筆數超過 `limit`；例如 `limit` 超過 1000 時交易所以 HTTP 200 回錯誤物件)為 `invalidResponse`：重試，每次嘗試各印一行 `invalid funding response for symbol[...]`。重試、逾時、418、429、403 之處置同 K 線(見〈[Retry, pending data and missing bars](#retry-pending-data-and-missing-bars)〉)。第一個失敗之頁即停止本次執行，並印 `can not get funding-data for symbol[...] kind[...] status[...] code[...] attempts[...] page[...]`。
+- **頻率限額**：官方文件([Get Funding Rate History](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History)，2026-11-30 讀)載「When `limit` ≤ 200: share 500/5min/IP rate limit with `GET /fapi/v1/fundingInfo`」與「When `limit` > 200: 100/5min/IP rate limit」。同一行程之全部資金費率請求(含重試與同時進行之各次呼叫)排隊逐一送出，每次距前一次請求結束至少 `timeRequestGap` 毫秒(K 線之 100 毫秒等待不套用)。預設 `limit` 1000 配 3500 毫秒，每 5 分鐘至多約 86 次。`limit` ≤ 200 者可用 700 毫秒(每 5 分鐘約 428 次，與 `fundingInfo` 共用)。同一行程之多個交易對共用此佇列(例：30 個交易對以預設值每輪約 105 秒)。同一 IP 之多個行程須自行控制頻率。
+- **檔案**：`saveFunding` 寫至 `<fdData>/<name>/<type>/fundingRate/`，每月一檔(月起於 `timeZone` 之 1 日 00:00)，檔名 `YYYYMM01000000.csv`，每筆一列：`time, timeMs, rate, markPrice, rateType`(以 `, ` 分隔；費率與標記價格為交易所之原字串；沒有值者為空欄)。`fundingRate` 不是週期鍵，故即使 `type` 相同亦不與 K 線共用資料夾。檔案以寫暫存檔再改名之方式寫入。
+- **續抓**：下載自最新之合格月檔之末筆時刻起(含)，沒有合格之月檔時自 `dayStart` 之 00:00 起，至現在。新紀錄併入所屬月份之檔，該檔於寫入前再讀一次，只加其中所沒有之紀錄；沒有新紀錄之月份不重寫。某頁失敗時，已收到之各頁照存(自起點起連續)，`complete` 為 `false`，`failed` 為 `[{ ts, te, kind, httpStatus, code, attempts, page }]`，下次執行續抓。寫某月失敗時不寫其後之月份(`kind: 'saveError'`)，故不會跳過月份。
+- **檔案檢查**：每列五個格式正確之欄、時刻不倒退且在該月之內(相同之時刻僅限 `rateType` 不同)、首末列之時間字串與 `timeZone` 相符、至多 8 MiB。比最新合格月檔新之不合格檔重抓覆寫；取完且至少收到一筆之執行後，整月在請求起點之後而沒有收到任何紀錄之不合格月檔會刪除。較舊之不合格檔 `saveFunding` 不處理，`readFunding` 讀到即拋錯(刪除該檔及其後之全部月檔，再執行 `saveFunding`)。變更 `timeZone` 後既有之檔皆不合格：資料自 `dayStart` 重新下載並覆寫之，起點之前之月份保留原樣——建議改用新的 `fdData`。
+- **重置**：刪除該資料夾(下次執行自 `dayStart` 起)，或刪除自某月起之全部月檔(下次執行自剩下者續抓)。
+- **彙整**：各根之界線同以相同之 `interval`、`timeZone`、`aggregateFrom`、`dayStart` 所存之 K 線(見 `getIntervalPlan`)：直接下載之週期用交易所之 UTC 格線(`1week` 開於週一 00:00 UTC)，合併者用 `timeZone`(固定偏移)之界線。`time` 與 K 線檔之第一欄相同。和以 `rateText` 做十進位精確運算。`Regular` 與 `Special` 之紀錄皆計入；只要其中一種者請先依 `rateType` 篩選。沒有結算之根不列。
+
+### Known limitations
+
+- 續抓只往後：交易所事後增補或改寫早於已存末筆之紀錄不會被偵測，只刪中間之月檔也不會補回。
+- 請求之頻率控制只在單一行程內有效。
+- `downloadFunding` 任一頁失敗即回 `undefined`；要保留部分結果者請用 `saveFunding`。
+- 不同行程同時對同一資料夾呼叫 `saveFunding` 彼此不上鎖。
+- 不使用公開之歷史檔案庫(`data.binance.vision`；其資料沒有標記價格)。
+- 對公開端點之連網核對不在 `npm test` 內；請執行 `node test/tools/liveFunding.mjs`。
+
+## Premium index
+
+溢價指數之資料為 K 線之形狀，故以既有之 `downloadData`、`saveData`、`syncData` 取得，不需另外之函數。下列兩個端點皆可：
+
+| 端點 | `symbol` |
+|---|---|
+| `https://fapi.binance.com/fapi/v1/premiumIndexKlines`(官方文件所載之端點) | `BTCUSDT` |
+| `https://www.binance.com/fapi/v1/marketKlines`(見 `g-pBTCUSDT.mjs`) | `pBTCUSDT` |
+
+2026-11-30 實測兩者於 BTCUSDT 之各欄逐位相同：4h 2024-01-01 ~ 01-03(18 根)、1h 2020-01-06 ~ 01-07(48 根)、4h 2019-12-20 ~ 12-27(24 根，首根開於 2019-12-24 00:00 UTC)。

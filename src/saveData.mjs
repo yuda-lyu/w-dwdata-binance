@@ -23,6 +23,7 @@ import aggregateData from './aggregateData.mjs'
 import { getIntervals, getIntervalPlan } from './intervals.mjs'
 import { getFetchOpts } from './requestKlines.mjs'
 import { getGapOpts, gridOpens, fpGapsOf, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
+import { checkPathName, readKlineFdData } from './checkPaths.mjs'
 
 
 ot.extend(utc)
@@ -42,6 +43,7 @@ ot.extend(timezone)
  * 基底由週期鍵、timeZone與aggregateFrom決定，與端點無關；價格與溢價指數請以相同之aggregateFrom呼叫(或明給同一個基底週期鍵)，並可比對兩者回傳之aggregate.key是否相同以確認用了同一基底與界線。交易所於少數維護日各週期之資料不一致(實測溢價指數由8hr與由4hr合併之台北日線，2020至2026年約10日不等，多為筆數欄；價格無此現象)，故不同基底之合併結果可能不同，需與既有資料可比者請明給基底週期鍵。
  * 須合併時timeZone須於資料期間(dayStart至現在後1年)內為固定偏移，有日光節約時間或偏移變動者拋錯(請改給固定偏移，如'Etc/GMT+5'，或執行環境之Intl支援時之'-05:00')，各根之時長恆為該週期之秒數，不提供23或25小時之日；'auto'而目標之原生格線於期間內之各偏移下皆對齊者(例如有日光節約之時區之3m、1hr)為直接下載，不要求固定偏移(直接下載時，日光節約回撥之一小時內時間標示會重複，且切換日之分段沿用既有之限制)。絕對值小於30分之非零偏移不支援(時間函式庫無法正確處理)。
  * 週期鍵、opt.aggregateFrom(給了而無效)、opt.timeZone無效時拋錯，拋錯先於任何連網、建夾、寫檔，訊息依'invalid <名稱>: must be <種類>'且不帶輸入值。
+ * name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與<>:"|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者；各平台同一判定)；opt.fdData(根資料夾)給了而無效(非字串、空字串、含NUL、讀取拋錯；undefined與null視為未給)亦同。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值。
  * 合併之規則：開=首根之開、高=最高、低=最低、收=末根之收，量、成交額、筆數、主動買入量與額=加總(十進位精確加總，小數位數取各根之最大者)，開始時間=首根之開始時間，結束時間=末根之結束時間。某目標根之基底各根不齊(交易所缺漏)、未收棒或擷取於收棒前者不輸出，記入回傳之aggregate.missing。合併之分段以分段檔之修改時間判定是否重算(見aggregateData)，刪除合併分段檔即可強制重算。
  * 直接下載時，分段起點不在各根之對齊格點上者(例如aggregateFrom為'none'時台北之段起點為UTC 16:00，12hr與1day之格點不在此)，每段仍為該段應有筆數，段末根之收棒晚於段終點，完整與否以末根之名目收棒判定；最新分段於其首根開盤前回應為空，此時不寫檔且timeLast與timeKeep為undefined，仍在形成之根屬前一段，由前一段之不完整判定重抓更新。
  * 抓與用分開：本函數只負責抓、重試與標註，遇缺數據時怎麼用由使用端決定。每段之請求失敗時重試(見downloadData；預設3次，間隔1、3、9秒，逾時opt.timeRequest)；418(IP封鎖)、429之Retry-After超過opt.timeRetryMax或用盡重試、403(防火牆封鎖)用盡重試、或連續opt.netFailTimes(預設3)段皆為連線層失敗(連線錯誤、逾時)時，本次執行停止送出後續請求(其餘分段列入failed，attempts為0)。
@@ -51,15 +53,15 @@ ot.extend(timezone)
  *
  * @async
  * @function saveData
- * @param {String} name - 資料名稱分類，例如幣種代號（如 BTC）
- * @param {String} type - 資料類型分類，例如 'spot', 'future' 等
+ * @param {String} name - 資料名稱分類，例如幣種代號（如 BTC）；儲存路徑之一段(單一資料夾名，規則見上)
+ * @param {String} type - 資料類型分類，例如 'spot', 'future' 等；儲存路徑之一段(單一資料夾名，規則見上)
  * @param {String} endpoint - 資料 API 端點（例如幣安的 K 線 API）
  * @param {String} symbol - 幣種交易對，例如 'BTCUSDT'
  * @param {String} interval - K 線週期鍵（如 '1m', '1hr', '4hr', '1day' 等，全部週期鍵見上），亦為存檔子資料夾名
  * @param {Object} [opt={}] - 可選設定參數
  * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始時間（ISO 格式）
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 downloadData；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)
- * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑
+ * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋錯(同saveFunding)
  * @param {Object} [opt.proxy] - axios proxy 設定（如 { protocol, host, port }）
  * @param {Boolean} [opt.useConvertToCsv] - 已停用：一律以 CSV 格式儲存（舊版給予false時會導致不儲存任何檔案）
  * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數，幣安於名目收棒後仍可能短暫回傳非定稿值（實測現貨約1秒、溢價指數可達15秒），擷取時刻須不早於末根名目收棒加此值才視為定稿
@@ -82,15 +84,9 @@ ot.extend(timezone)
 
 let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
 
-    //check
-    if (!isestr(name)) {
-        throw new Error('invalid name')
-    }
-
-    //check
-    if (!isestr(type)) {
-        throw new Error('invalid type')
-    }
+    //check, name與type為儲存路徑之一段, 無效即拋(先於任何連網、建夾、寫檔)
+    checkPathName(name, 'name')
+    checkPathName(type, 'type')
 
     //check
     if (!isestr(endpoint)) {
@@ -102,6 +98,9 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
         throw new Error('invalid symbol')
     }
 
+    //fdData, 儲存之根資料夾(含NUL即拋); 只讀一次, 檢查之值即其後使用之值
+    let fdData = readKlineFdData(opt)
+
     //plan, 直接下載或合併; 週期鍵、aggregateFrom、timeZone無效(含須合併而偏移有變動)時於任何連網、建夾、寫檔前拋錯
     let plan = getIntervalPlan(interval, opt)
 
@@ -110,12 +109,12 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
 
     //native, 直接下載原生週期, 存於以週期鍵命名之資料夾
     if (plan.mode === 'native') {
-        return saveNative(name, type, endpoint, symbol, interval, opt, interval)
+        return saveNative(name, type, endpoint, symbol, interval, opt, interval, fdData)
     }
 
     //base, 以同一機制下載基底週期之分段, 存於plan.baseKey之資料夾(含偏移與dayStart, 不與直接下載之同鍵資料夾共用); io.gapStore為該資料夾之紀錄(本次已讀入), 供合併判定缺根之成因而不重讀
     let io = {}
-    let rb = await saveNative(name, type, endpoint, symbol, plan.base, opt, plan.baseKey, io)
+    let rb = await saveNative(name, type, endpoint, symbol, plan.base, opt, plan.baseKey, fdData, io)
 
     //timeZone
     let timeZone = get(opt, 'timeZone')
@@ -127,12 +126,6 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
     let dayStart = get(opt, 'dayStart')
     if (!isday(dayStart)) {
         dayStart = '2020-01-01'
-    }
-
-    //fdData
-    let fdData = get(opt, 'fdData')
-    if (!isestr(fdData)) {
-        fdData = './data'
     }
 
     //timeGrace
@@ -196,8 +189,8 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
 }
 
 
-//saveNative, 直接下載原生週期(interval為週期表之鍵)之分段並存檔(引數已由saveData檢查); folder為存檔之資料夾名; io為內部之輸出(io.gapStore為該資料夾之紀錄)
-let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, io = {}) => {
+//saveNative, 直接下載原生週期(interval為週期表之鍵)之分段並存檔(引數已由saveData檢查); folder為存檔之資料夾名; fdData為saveData已讀取並檢查之根資料夾; io為內部之輸出(io.gapStore為該資料夾之紀錄)
+let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdData, io = {}) => {
 
     //timeZone
     let timeZone = get(opt, 'timeZone')
@@ -236,12 +229,6 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, io =
 
     //timeStart
     let timeStart = `${dayStart}T00:00:00`
-
-    //fdData
-    let fdData = get(opt, 'fdData')
-    if (!isestr(fdData)) {
-        fdData = './data'
-    }
 
     //proxy
     let proxy = get(opt, 'proxy')

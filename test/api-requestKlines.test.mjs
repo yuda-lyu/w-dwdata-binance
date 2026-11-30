@@ -250,7 +250,43 @@ describe('api-requestKlines', function() {
     })
 
 
-    it('K11 getFetchOpts: 預設值; undefined與null用預設; 給了而無效改用預設(不拋); 整數類接受數字字串並轉為數值', function() {
+    it('K14 2xx 回應之後等待100毫秒(頻率節制; 經 requestRows 配K線之形狀), 非2xx之回應不等', async function() {
+        //W13: delay(100)只在2xx回應後; W17: K線經 requestKlines 之行為同一般化前(1.0.80)
+        let st = globalThis.setTimeout
+        let ms = []
+        globalThis.setTimeout = (fn, t, ...a) => {
+            ms.push(t)
+            return st(fn, t, ...a)
+        }
+        let n100 = async (s) => {
+            ms = []
+            script = s
+            await requestKlines(ep(), params, fo(), {})
+            return ms.filter((v) => v === 100).length
+        }
+        try {
+            let a = await n100([{ status: 200, body: [[1, '1', '2', '0', '1', '3', 2, '4', 5, '6', '7', '0']] }])
+            let b = await n100([{ status: 400, body: { code: -1121 } }])
+            let c = await n100([{ status: 200, body: '<html>x</html>' }, { status: 200, body: [] }])
+            let d = await n100([{ status: 500, body: 'x' }, { status: 200, body: [] }])
+            assert.deepStrictEqual([a, b, c, d], [1, 0, 2, 1])
+        }
+        finally {
+            globalThis.setTimeout = st
+        }
+    })
+
+    it('K15 K線之回應形狀不因重試迴圈一般化而放寬: 2xx之物件陣列、含非陣列之列者為 invalidResponse 而重試, data 為 null', async function() {
+        //W14、W17: K線之 ok 限回應為陣列且各列皆為陣列(資金費率之物件陣列不算)
+        let objs = [{ symbol: 'TESTUSDT', fundingTime: 1, fundingRate: '0.0001' }]
+        let mixed = [[1, '1', '2', '0', '1', '3', 2, '4', 5, '6', '7', '0'], { code: -1 }]
+        script = [{ status: 200, body: objs }, { status: 200, body: mixed }]
+        let ctx = {}
+        let r = await requestKlines(ep(), params, getFetchOpts({ retryTimes: 1 }), ctx)
+        assert.deepStrictEqual([reqs.length, waits, r.kind, r.httpStatus, r.attempts, r.data, ctx.reachable], [2, [1000], 'invalidResponse', 200, 2, null, undefined])
+    })
+
+    it('K11 getFetchOpts:預設值; undefined與null用預設; 給了而無效改用預設(不拋); 整數類接受數字字串並轉為數值', function() {
         //輸入檢測規格 K3(執行參數無效改用預設)、K7(數字字串)、K4(其後使用轉換值); 任務書: retryTimes、timeRetry、timeRetryMax、timeRequest、netFailTimes 給了而無效改用預設(不拋)
         let def = { retryTimes: 3, timeRetry: 1000, timeRetryMax: 60000, timeRequest: 30000, netFailTimes: 3 }
         assert.deepStrictEqual(getFetchOpts({}), def)
