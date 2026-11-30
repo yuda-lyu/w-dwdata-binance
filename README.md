@@ -56,6 +56,28 @@ test()
 //continuing...
 ```
 
+## HTTP and proxy
+
+請求以 Node 內建之 `fetch` 送出(不依賴第三方 HTTP 用戶端)，只做 `GET`。本套件於 Node 24 上測試。
+
+- 查詢參數以 `URLSearchParams` 組，接在端點既有之查詢字串之後(`#` 以後不送出)。端點只支援 `http` 與 `https`。
+- 明給之標頭只有 `Accept: application/json`；其餘(`User-Agent: node`、`Accept-Encoding` 等)為內建 `fetch` 之預設。端點含帳密(`https://user:password@host/...`)者以 `Authorization: Basic` 標頭送出，轉址至他來源(origin)時不帶。
+- 轉址依內建 `fetch` 跟隨(上限 20 次)；任何 HTTP 狀態皆依〈[Retry, pending data and missing bars](#retry-pending-data-and-missing-bars)〉分類。
+- **console 之請求網址經遮罩**：只有 `downloadData`(及經由它之 `saveData`、`syncData`)於取不到數據時印出之 `url` 訊息帶請求網址(曾取得 2xx 回應之最終網址，否則空白)。網址帳密不出現；查詢字串中只有本套件自組之 `symbol`、`interval`、`startTime`、`endTime`、`limit`(名稱須完全相同，含大小寫)照常顯示，其餘各值(端點自帶或轉址帶入者，例如 `token`、`apiKey`、`signature`、`key`，不論鍵名)一律顯示為 `***`(參數名稱保留)；沒有值之段(沒有 `=`，或 `=` 之後只有 `=`，例如整段即權杖)整段顯示為 `***`：
+    ```alias
+    url https://relay.example.com/api/v3/klines?apiKey=***&symbol=BTCUSDT&startTime=1699920000000&endTime=1699927199000&interval=1h&limit=1000
+    ```
+    協定、主機與路徑照常顯示，**寫在路徑裡之權杖不會被遮**(例如 `https://host/<token>/api/v3/klines`；路徑中寫成 `token=<值>` 等憑證鍵值對者例外)。主機名稱以 `token`、`secret` 等憑證字樣結尾且帶埠號者，其後之內容可能一併顯示為 `***`。遮罩只作用於訊息，送出之請求不變。
+
+**代理(proxy)是行程層級之設定**，本套件沒有代理選項。以環境變數 `NODE_USE_ENV_PROXY=1`(值須為 `1`)或啟動參數 `node --use-env-proxy` 啟用，再以 `HTTPS_PROXY`(`https` 端點，例如幣安)、`HTTP_PROXY`(`http` 端點)指定代理，`NO_PROXY` 指定不經代理之主機：
+
+```alias
+NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
+```
+
+- **未啟用時內建 `fetch` 不理會 `HTTPS_PROXY`、`HTTP_PROXY`，直接連線**(與舊版之差異見〈[Breaking changes](#breaking-changes)〉末項)。
+- `opt.proxy` 已移除：`downloadData`、`saveData`、`syncData`、`downloadFunding`、`saveFunding`、`syncFunding` 給了(`undefined` 與 `null` 以外之任何值)即拒絕 `invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY`(先於任何連網、建夾、寫檔、啟動計時器)。1.0.81 以前此選項未生效。
+
 ## Intervals and day boundary
 
 `saveData` 之 `interval` 與 `syncData` 之 `opt.interval` 為週期鍵(直接下載時亦為存檔子資料夾名)：
@@ -142,6 +164,7 @@ test()
 | `timeNoData` | 604800000 | `saveData`、`syncData` | 標註所需之首末有效觀察相隔(毫秒，非負整數) | **拋** `invalid opt.timeNoData: must be a non-negative integer` |
 | `useResetGaps` | false | `saveData` | 本次先刪除期間內各分段之紀錄 | 只有 `true` 為啟用，其餘視為未給 |
 
+- `opt` 本身只有 `undefined` 與 `null` 視為未給；給了而非一般物件(字串、數值、布林、陣列、`Map`、類別實例等)者拒絕 `invalid opt: must be an object`(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`，與資金費率函數同一判定)。
 - `undefined`、`null` 視為未給(用預設)。整數類接受數字字串(如 `'3'`、`' 50 '`、`'1e3'`)並轉為數值後使用；非整數、`Infinity`、`NaN`、`'0x10'`、超出安全整數或超出上限者為無效。
 - `noDataTimes` 與 `timeNoData` 決定何時永久標註為缺根、之後不再抓(改用預設會使資料靜默缺漏)，故給了而無效即拋(先於任何連網、建夾、寫檔；`saveData` 為 reject，`syncData` 於建立時同步拋，未啟動計時器)，訊息不帶輸入值；其餘為執行參數，無效改用預設(不拋)。
 - **合併**：`aggregate.missing` 中 `reason: 'gap'` 之元素，於缺之基底根有紀錄或其分段本次請求失敗時另含 `cause`(最嚴者：`'unobserved'` 基底分段本次請求失敗而無資料 > `'unknown'` 尚未嘗試 > `'pending'` > `'nodata'`)與 `causes: { pending, nodata, unobserved, unknown }`(根數)，含 `pending` 者另含 `validCount`(最少)與 `firstValid`(最早)；缺之基底根全為 `'unknown'`(無紀錄且本次未失敗，例：`timeBudget` 留待下次之基底段、分段檔殘缺)時不附(同既有)。基底第一段請求失敗時，其目標根原被當成上市前而不列入 `missing`，現列入(不論該失敗是否為有效觀察)；真正上市前(未失敗)之 `pending`、`nodata` 照舊不列(可由 `gaps` 查得)。
@@ -166,6 +189,22 @@ test()
         - 轉換為數字時遺失精度、原值並非整數之十進位字串：`'1000.0000000000000001'`(原用 1000)、`'0.9999999999999999999'`(1)、`'2147483646.9999999999'`(2147483647)、`'2147483647.0000000001'`(2147483647)。
     - 其餘十進位寫法(如 `'5000'`、`' 600000 '`、`'+7'`、`'1E+3'`、`'1000.0'`、`'.5e1'`)之行為不變。`opt.debug` 為 `true` 時，因無效而改用預設者輸出警告(`opt.funLog` 或 `console.warn`，不含傳入之值)。
     - 盤點既有呼叫是否受影響：確認各呼叫之 `name`、`type` 與 `readGaps` 之 `folder` 符合上列規則(本套件自訂之資料夾名，如週期鍵與 `getIntervalPlan` 之 `key`、`baseKey`，皆符合)；`opt.fdData` 之值來自設定檔、環境變數或命令列者，確認未給時為 `undefined` 或 `null`(空字串會被拒絕)；`syncData` 之 `opt.timeSyncInterval` 以字串傳入者，確認為十進位整數。
+- **HTTP 改用 Node 內建 `fetch`，代理與 `opt` 之判定收嚴**(相對於 1.0.81；合法值且請求皆成功、取得數據時，請求網址、檔案(名稱、內容、修改時間)、console 輸出與回傳值皆不變)：
+    - 移除依賴 `axios`，請求以內建 `fetch` 送出(見〈[HTTP and proxy](#http-and-proxy)〉)。執行環境須有內建 `fetch`(Node 18 以上)；下述之環境代理設定以 Node 24 實測。
+    - `opt.proxy` 給了即拒絕(原被忽略)：`downloadData`、`saveData`、`syncData` 與資金費率之 `downloadFunding`、`saveFunding`、`syncFunding`。以同一個物件傳給多個函數者，請移除此鍵(`readFunding`、`aggregateFunding`、`getIntervalPlan` 不檢查它)。
+    - `downloadData`、`saveData`、`syncData`、`getIntervalPlan` 之 `opt` 給了而非一般物件者拒絕 `invalid opt: must be an object`(原靜默視為沒有任何選項)。
+    - 1.0.81 之套件進入點(`dist`)與 `src/` 之檔於 Node 所走之 `axios` 路徑不同，行為原本即有差異；本版兩者一致。**以套件進入點使用者**所見之改變：
+        - 標頭只有兩項改變：`User-Agent` 由 `axios/<版本>` 改為 `node`；`Accept` 由 `application/json, text/plain, */*` 改為 `application/json`。
+        - 取得 2xx 而無數據(含回應不合格)時之 `url` 訊息由空白改為請求網址，經遮罩：不含帳密，端點自帶之查詢值顯示為 `***`(見〈[HTTP and proxy](#http-and-proxy)〉)。
+        - 取不到回應時之 `code`(console 訊息與 `failed[].code`)由多為 `ERR_NETWORK`(部分為 `null`)改為具體代碼，如 `ECONNREFUSED`、`ECONNRESET`、`ENOTFOUND`、`ERR_BAD_RESPONSE`、`ERR_INVALID_URL`、`ERR_FR_TOO_MANY_REDIRECTS`；`timeRequest` 到期仍為 `ERR_CANCELED`。無法解析之 HTTP 回應為 `null`；端點為 `http`、`https` 以外之協定者為 `ERR_BAD_REQUEST`(原支援 `data:`)。
+        - 分類(`kind`)只有一項改變：連線建立逾 10 秒、或等待回應標頭、本體逾約 300 秒者，由 `network` 改為 `timeout`(`code` 為 `ETIMEDOUT`；重試與停止之處置相同)。
+        - 代理、連線與回應之等待上限、轉址次數、保留埠之限制與原本相同。
+    - **直接匯入 `src/` 之檔者**另有：
+        - **代理**：原自動使用環境變數 `HTTP_PROXY`、`HTTPS_PROXY`；本版只在 `NODE_USE_ENV_PROXY=1` 或 `--use-env-proxy` 時使用，未啟用即直接連線(不會報錯)。
+        - 標頭：`Accept-Encoding` 由 `gzip, compress, deflate, br` 改為內建 `fetch` 之預設(`https` 為 `br, gzip, deflate`，`http` 為 `gzip, deflate`)；多 `Accept-Language: *`、`Sec-Fetch-Mode: cors`。
+        - 連線建立上限 10 秒、等待回應標頭與本體各上限約 300 秒(皆仍歸為 `timeout` 而重試，`timeRequest` 大於 300000 時以 300 秒為準)；轉址上限 20 次(原 21 次)；內建 `fetch` 拒絕連向少數保留埠(如 6000、10080)，該情形與無法解析之 HTTP 回應之 `code` 為 `null`。
+        - `url` 訊息改為經遮罩(見〈[HTTP and proxy](#http-and-proxy)〉)：端點含帳密者不再帶帳密；端點自帶或轉址帶入之查詢值由原樣改為 `***`。
+    - `symbol` 含 `: $ , ! ' ( ) ~` 者，查詢字串中該字元可能改為百分比編碼(伺服器解碼結果相同；交易所之交易對不含這些字元)。
 
 ## Funding rate history
 
@@ -233,7 +272,7 @@ test()
 | `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
 | `records` | 物件之陣列，各含 `timeMs`(安全整數或數字字串)與 `rateText`(不帶指數之十進位數字字串) |
 
-引數無效、`opt` 不是一般物件，或 `timeZone`、`dayStart`、`fdData`、`aggregateFrom` 無效者，於任何請求、建夾、寫檔**之前**拒絕：`downloadFunding` 與 `saveFunding` 為 reject，`syncFunding`(未啟動計時器)、`readFunding`、`aggregateFunding` 同步拋錯。訊息之格式為 `invalid <名稱>: must ...`，不帶傳入之值。
+引數無效、`opt` 不是一般物件、`downloadFunding`、`saveFunding`、`syncFunding` 給了 `opt.proxy`(見〈[HTTP and proxy](#http-and-proxy)〉)，或 `timeZone`、`dayStart`、`fdData`、`aggregateFrom` 無效者，於任何請求、建夾、寫檔**之前**拒絕：`downloadFunding` 與 `saveFunding` 為 reject，`syncFunding`(未啟動計時器)、`readFunding`、`aggregateFunding` 同步拋錯。訊息之格式為 `invalid <名稱>: must ...`，不帶傳入之值。
 
 ### Options
 

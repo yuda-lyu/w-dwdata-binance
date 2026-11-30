@@ -2,6 +2,28 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.過長時抽出舊者為`experience_<年月日>.md`,並於本檔註明何時抽出.
 
+## 以Node內建fetch取代axios(2026-11-30,Node 24.22.1、undici 7.30.1,本機假伺服器實測)
+
+- **axios之行為中須自行重現者**:端點帳密轉`Authorization: Basic`(百分比解碼);`#`以後不送;轉址同源保留、跨源移除`Authorization`(fetch自行處理);本體不論`Content-Type`皆試`JSON.parse`、失敗留字串;重複之`Retry-After`取第一個(`Headers.get`以`, `串接,HTTP日期本身含逗號,不可直接切).
+- **發布檔與原始碼之行為可能不同,對拍基準須兩者皆比**:本套件之`dist`以`rollupFiles`(`runin`預設`browser`)打包,`axios`解析到瀏覽器版,於Node走其`fetch`轉接器——`url`訊息恆空(`response.request.res`不存在)、取不到回應之`code`多為`ERR_NETWORK`、不自動用環境代理;`src`則走`http`轉接器.只對`src`對拍會把「套件使用端實際所見」之改變漏掉.`dist`之對拍作法:以墊片(`import W from <dist>; export default W().saveData`)充當`src`資料夾餵給`parity.mjs`.
+- **自動環境代理**(`src`):1.0.81之axios只要設`HTTP_PROXY`、`HTTPS_PROXY`就經代理(實測);內建fetch須`NODE_USE_ENV_PROXY=1`(值只認`1`,`true`無效)或`--use-env-proxy`.啟用後對`127.0.0.1`、`localhost`亦經代理(除非`NO_PROXY`);`http`目標亦走`CONNECT`(假代理測試須處理`connect`事件);`http`目標看`HTTP_PROXY`,`https`目標看`HTTPS_PROXY`.
+- **錯誤形狀**:fetch之失敗為`TypeError`,代碼在`cause.code`;逾時中止後無代碼(依signal判`ERR_CANCELED`);收本體中途中斷`UND_ERR_SOCKET`(axios為`ERR_BAD_RESPONSE`),未回應即中斷同為`UND_ERR_SOCKET`(axios為`ECONNRESET`);轉址過多只有訊息`redirect count exceeded`(上限20,axios為21);拒絕之保留埠(`bad port`)與無法解析之HTTP回應(`HTTPParserError`)無`code`.
+- **內建上限**:連線10秒(`UND_ERR_CONNECT_TIMEOUT`;axios交由作業系統,Windows約21秒)、回應標頭300秒(`timeRequest` 360000時於304秒以`UND_ERR_HEADERS_TIMEOUT`結束);不引入`undici`套件即無法調整.
+- **查詢字串**:`URLSearchParams`與axios之序列化對英數、`_ - . *`、空白、非ASCII相同;`: $ , ! ' ( ) ~`不同(axios不編碼).
+- **帳密之訊息**:axios之`responseUrl`含帳密(1.0.81於無數據時以`url`訊息印出密碼);fetch之`Response.url`不含.
+- **對拍之假時鐘**:undici每個回應於內部讀一次`Date.now()`;前進式假時鐘會因此平移後續之寫檔時刻(0差異被判為差異).`parity.mjs`依呼叫堆疊略過HTTP用戶端內部之讀取.
+- **改回應物件形狀前先Grep全部構造該物件之測試**:`classifyResult`之測試在兩檔(`api-requestKlines` K9、`unit-funding` U2),首次只改一處,全套紅1案.
+- **標頭**:fetch預設`accept-language: *`、`sec-fetch-mode: cors`、`user-agent: node`;`accept-encoding`於`http`為`gzip, deflate`、`https`為`br, gzip, deflate`.
+
+## console之請求網址遮罩(2026-11-30,wsemi 1.9.90之遮罩函數、Node 24.22.1實測)
+
+- **wsemi三個遮罩函數之取捨**:`maskDiagUrl`只回`scheme://***`;`maskDiagText`之內建樣式只含網址帳密、固定鍵名之鍵值對(`password|passwd|pwd|secret|token|authorization|api[_-]?key|x-api-key|__sysToken__`)與Bearer,**不含`signature`與單獨之`key`**;`getDiagSecrets`之查詢鍵名(`pass|pwd|secret|token|credential|user|api[_-]?key`)亦不含,且其`urls`來源把網址整串列為秘密.要遮查詢秘密又保留部分參數,須以`maskDiagText`之`opt.patterns`宣告.
+- **樣式物件**`{ re, group, when }`:`when(match)`收`exec`之結果(有`index`、`input`),用以限定「第一個`?`之後」——只在樣式內寫`[?&;]`時,沒有`?`之網址之路徑段(`;a=b`)亦被遮.值之字元類須排除`?`與`;`,否則排在自組參數之後之`?signature=…`、`;signature=…`隨該值照常顯示.
+- **只寫「名稱=值」之樣式漏掉帶補位之整段權杖**:`?<base64權杖>==`依`=`切成名稱(權杖本體)與值(`=`),名稱照常顯示.沒有值之段(`=`之後只有`=`)須另一條樣式遮整段;自查時以此形狀實測重現後補上(`api-http` H10).
+- **查詢樣式之變異**:兩條樣式之區間會合併,單看一條之條件被另一條涵蓋時變異存活(值只含`=`之排除屬此,刪除);位置判定之變異需「路徑內以`;`、`&`分隔之無值段」之案才殺得掉.
+- **內建鍵值對樣式之值取到空白、引號、`&`、`;`、`}`、`]`為止**:主機名稱為`secret`、`…token`而帶埠號時(`http://secret:8080/…`),埠、路徑與第一個參數一併遮掉.
+- **內建`fetch`拒絕轉址至帶帳密之網址**(含同源;`cross origin not allowed for request mode "cors"`),故`Response.url`不含帳密;`url`亦不含`#`以後.
+
 ## 資金費率歷史與溢價指數(2026-11-30,Gitea #252;公開行情端點實測,只送交易對、時間、筆數)
 
 - **官方限額原文**(Get-Funding-Rate-History,以網頁抓取工具讀取成功):「When `limit` ≤ 200: share 500/5min/IP rate limit with `GET /fapi/v1/fundingInfo`」「When `limit` > 200: 100/5min/IP rate limit」;`limit`預設100、上限1000;`startTime`、`endTime`皆含端點;超過`limit`者回`startTime`起之`limit`筆;依時刻遞增.

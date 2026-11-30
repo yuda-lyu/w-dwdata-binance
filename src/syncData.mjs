@@ -5,7 +5,6 @@ import get from 'lodash-es/get.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import isday from 'wsemi/src/isday.mjs'
-import iseobj from 'wsemi/src/iseobj.mjs'
 import isp0int from 'wsemi/src/isp0int.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
@@ -14,7 +13,7 @@ import { getIntervalPlan } from './intervals.mjs'
 import { getFetchOpts } from './requestKlines.mjs'
 import { getGapOpts } from './gaps.mjs'
 import { checkPathName, readKlineFdData } from './checkPaths.mjs'
-import { readTimeSyncInterval } from './opts.mjs'
+import { checkNetOpt, readTimeSyncInterval } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -25,20 +24,20 @@ ot.extend(timezone)
  * 建立一個定時同步資料的任務，定期呼叫 saveData 以抓取與儲存幣種 K 線資料。
  * 可啟動與停止，適合作為長時間後台資料同步機制。
  * 每輪呼叫 saveData 時以同步間隔之80%作為處理舊分段之時間上限(saveData之opt.timeBudget)，最新分段每輪必抓，長時間回補期間最新分段仍能持續更新。
- * 建立時即檢查name、type(儲存路徑之一段，規則見saveData)與opt.fdData(給了而無效)，無效即拋(未啟動計時器)。
+ * 建立時即檢查name、type(儲存路徑之一段，規則見saveData)、opt本身(須為一般物件)、已移除之opt.proxy與opt.fdData(給了而無效)，無效即拋(未啟動計時器)。
  *
  * @function syncData
  * @param {string} name - 資料名稱分類，例如幣種（如 BTC）；儲存路徑之一段(單一資料夾名，規則見saveData)
  * @param {string} type - 資料類型分類，例如 'spot', 'future' 等；儲存路徑之一段(單一資料夾名，規則見saveData)
  * @param {string} endpoint - 資料來源 API 的網址（如 Binance K 線 API）
  * @param {string} symbol - 幣種交易對（如 'BTCUSDT'）
- * @param {Object} [opt={}] - 可選設定參數
+ * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給，其餘拋錯)
  * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始時間（ISO 格式）
  * @param {string} [opt.interval='1m'] - K 線週期鍵（如 '1m', '5m', '1hr', '4hr', '1day'），透傳給 saveData，全部週期鍵與取得方式(直接下載或依時區合併)見 saveData
  * @param {string} [opt.aggregateFrom='auto'] - 取得方式('auto'、'none'或基底週期鍵)，透傳給 saveData，見 saveData；週期鍵、取得方式與時區於建立時即以 getIntervalPlan 檢查，無效即拋(未啟動計時器)
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 saveData；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)，詳見 saveData
  * @param {string} [opt.fdData='./data'] - 資料儲存的根資料夾；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋錯(同saveFunding)
- * @param {Object} [opt.proxy] - proxy 設定，用於 axios，例如 { protocol, host, port }
+ * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拋錯'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(未啟動計時器)；代理為行程層級之設定，見downloadData
  * @param {boolean} [opt.useConvertToCsv] - 已停用：一律以 CSV 格式儲存（舊版給予false時會導致不儲存任何檔案）
  * @param {number} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數，透傳給 saveData，擷取時刻須不早於末根名目收棒加此值才視為定稿
  * @param {number} [opt.timeSyncInterval=60000] - 同步間隔時間（毫秒，正整數，上限2147483647；數字字串須為十進位且轉換後無精度遺失，'0x10'、'1000.0000000000000001'等寫法無效），預設 1 分鐘；超過上限(計時器會改以1毫秒觸發)與其他無效值改用預設(判定同syncFunding)
@@ -73,6 +72,9 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
         throw new Error('invalid symbol')
     }
 
+    //opt本身與已移除之opt.proxy(無效即拋, 先於啟動任何計時器)
+    opt = checkNetOpt(opt)
+
     //timeZone
     let timeZone = get(opt, 'timeZone')
     if (!isestr(timeZone)) {
@@ -101,12 +103,6 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
 
     //fdData, 儲存之根資料夾(含NUL即拋)
     let fdData = readKlineFdData(opt)
-
-    //proxy
-    let proxy = get(opt, 'proxy')
-    if (!iseobj(proxy)) {
-        proxy = {}
-    }
 
     //timeGrace, 名目收棒後之寬限(毫秒)
     let timeGrace = get(opt, 'timeGrace')
@@ -153,7 +149,6 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
             timeGrace,
             timeBudget,
             fdData,
-            proxy,
             useShowLog,
             aggregateFrom,
             retryTimes: fo.retryTimes,

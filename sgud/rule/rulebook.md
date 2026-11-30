@@ -2,7 +2,7 @@
 
 本檔為套件設計與開發階段之規則帳本(藍圖),為要求程式碼須長成什麼樣,或由規格產出之測試(項目/說明/流程)有哪些,包含軸、單一擁有者、已知限制、破壞性變更紀錄,以及對應是哪些測試檔案或指令等,由agent自行編列、擴充與維護.當前已做到哪些記於`sgud/state/state.md`.過長時依類型拆為`rulebook_<類型>.md`,本檔只留索引.
 
-本檔之規則源自使用端之需求(Gitea #183:新增週期鍵與依指定時區之界線合併),規格見`README.md`〈Intervals and day boundary〉與`src/intervals.mjs`、`src/saveData.mjs`之JSDoc;W17~W22源自使用端之需求(Gitea #252:資金費率歷史之下載、落檔與續抓、依週期彙整),規格見`README.md`〈Funding rate history〉與`src/downloadFunding.mjs`、`src/saveFunding.mjs`、`src/syncFunding.mjs`、`src/aggregateFunding.mjs`、`src/fundingCommon.mjs`之JSDoc;參數檢測與診斷輸出依跨套件規格〈輸入參數之檢測機制〉〈診斷輸出與遮罩〉(W22).測試之執行:`npm test`;單檔:`npx mocha --no-parallel test/<檔> --timeout 180000`.
+本檔之規則源自使用端之需求(Gitea #183:新增週期鍵與依指定時區之界線合併),規格見`README.md`〈Intervals and day boundary〉與`src/intervals.mjs`、`src/saveData.mjs`之JSDoc;W17~W22源自使用端之需求(Gitea #252:資金費率歷史之下載、落檔與續抓、依週期彙整),規格見`README.md`〈Funding rate history〉與`src/downloadFunding.mjs`、`src/saveFunding.mjs`、`src/syncFunding.mjs`、`src/aggregateFunding.mjs`、`src/fundingCommon.mjs`之JSDoc;參數檢測與診斷輸出依跨套件規格〈輸入參數之檢測機制〉〈診斷輸出與遮罩〉(W22、W26).測試之執行:`npm test`;單檔:`npx mocha --no-parallel test/<檔> --timeout 180000`.
 
 ## 軸
 
@@ -179,7 +179,7 @@
 - 決定資料口徑或寫入目標之opt(`timeZone`、`dayStart`、`aggregateFrom`、`fdData`):`undefined`與`null`用預設,給了而無效(含讀取拋錯)拒絕——改用預設會使資料靜默錯置、缺漏或寫到他處.
 - 執行參數(`limit`、`timeRequestGap`、`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`timeSyncInterval`、`useShowLog`):無效改用預設,經wsemi之`getOptReader`(`opt.debug`恰為`true`時警告,出口`opt.funLog`或`console.warn`,不含傳入之值);整數類接受數字字串.
 - 訊息`invalid <名稱>: must <規則>`,不帶輸入值;log與拒絕值不含網址(網址可能含帳密或權杖).
-- **與K線函數之差異(刻意;路徑參數(含`opt.fdData`,W23)與同步間隔(W11)兩者相同)**:K線之`endpoint`、`symbol`等必要參數訊息為舊格式(`invalid endpoint`);`timeZone`非字串、`dayStart`無效、`useShowLog`非布林於K線靜默改用預設;opt非物件於K線不拒.
+- **與K線函數之差異(刻意;路徑參數(含`opt.fdData`,W23)、同步間隔(W11)、opt本身與`opt.proxy`(W25)兩者相同)**:K線之`endpoint`、`symbol`等必要參數訊息為舊格式(`invalid endpoint`);`timeZone`非字串、`dayStart`無效、`useShowLog`非布林於K線靜默改用預設.
 - 測試:`unit-funding` U3、U3b、U3c、U7b、U8b;`api-funding` F7、F7b、F13b、F13c、F14b.
 
 ### W23 組成儲存路徑之參數(單一判定,`src/checkPaths.mjs`)
@@ -192,6 +192,39 @@
 - 盤點:`Grep "checkPathName\(|checkPathRoot\(|readKlineFdData\(" src`:定義於`checkPaths.mjs`;呼叫於`saveData.mjs`(name、type、opt.fdData)、`syncData.mjs`(同)、`gaps.mjs`之`readGaps`(四參數)、`saveFunding.mjs`(`saveFunding`之name、type;`readFunding`之三參數)、`syncFunding.mjs`(name、type)、`fundingCommon.mjs`之`readFdData`.`Grep "path\.(resolve|join)\(" src`:各組成處之參數皆來自上列已檢之值或程式常數.`Grep "isFileName" src`只在`checkPaths.mjs`.
 - 測試:`unit-checkPaths` P1~P5(類別全集、窮舉短字串之落點不離根、各平台同一判定、K線`opt.fdData`之未給與無效);`api-entrances` N1~N4、N2b(入口×參數×各類值、零副作用、`undefined`與`null`寫到`<工作目錄>/data`、合格值落點、只讀一次);`unit-gaps` U7;`unit-funding` U7b;`api-funding` F13b.
 
+### W24 請求以Node內建fetch送出(`src/requestKlines.mjs`之`requestOnce`)
+
+- 全套件之HTTP請求只經`requestOnce`之`fetch`(K線與資金費率共用);套件不依賴第三方HTTP用戶端.只做`GET`;任何HTTP狀態皆回傳回應而不拋(分類見W14);`timeRequest`以`AbortController`涵蓋自送出至收完本體.
+- 網址:`new URL(endpoint)`;只支援`http`、`https`(其他協定`ERR_BAD_REQUEST`,無法解析`ERR_INVALID_URL`);`#`以後不送,端點既有之查詢字串保留並以`&`接上參數(`URLSearchParams`組,鍵序同參數物件;英數、`_`、`-`、`.`、非ASCII與1.0.81逐字相同,`: $ , ! ' ( ) ~`改為百分比編碼).
+- 標頭:明給只有`Accept: application/json`;端點含帳密者百分比解碼(解不出者原樣)後以`Authorization: Basic`送出,網址不帶帳密(內建fetch不接受);轉址依fetch之預設跟隨(上限20次),跨來源時`Authorization`由fetch移除.
+- 回應:`text()`(UTF-8、去BOM)後`JSON.parse`,解析失敗(含空本體)保留原字串、由`classifyResult`依形狀判`invalidResponse`;標頭以`headers.get()`讀,重複之`Retry-After`取第一個.回傳之回應為`{ status, headers, data, url }`;`url`為最終網址(`downloadData`之`url`訊息用之).
+- 失敗:`err`只帶`{ code }`(不含網址或原生錯誤).代碼:本套件逾時中止`ERR_CANCELED`;收本體中途連線中斷`ERR_BAD_RESPONSE`;轉址過多`ERR_FR_TOO_MANY_REDIRECTS`;其餘取原生錯誤(`cause`)之字串code,再把`UND_ERR_SOCKET`對應`ECONNRESET`、`UND_ERR_CONNECT_TIMEOUT`、`UND_ERR_HEADERS_TIMEOUT`、`UND_ERR_BODY_TIMEOUT`對應`ETIMEDOUT`(歸`timeout`);無代碼`null`(無法解析之HTTP回應、fetch拒絕之保留埠).
+- 已知與舊用戶端之差異:見README〈Breaking changes〉末項(連線10秒、標頭與本體各約300秒之上限;轉址20次;保留埠;`url`訊息不帶帳密).
+- 盤點:`Grep "fetch\(" src`(只在`requestKlines.mjs`之`requestOnce`);`Grep "axios" src test package.json`(只剩`test/tools/parity.mjs`之比對基準說明,不得匯入).
+- 測試:`api-http` H1~H8;`api-requestKlines` K1~K15;換用HTTP用戶端或升級Node而行為待核對時以`test/tools/parityHttp.mjs`(異常案矩陣)與`test/tools/parity.mjs --allow-client-headers`(成功路徑全矩陣)對基準版src對拍(基準版之依賴須可自該處解析).
+- 寫入console之請求網址經遮罩,見W26.
+
+### W25 opt本身與已移除之opt.proxy(`src/opts.mjs`之`checkOpt`、`checkNetOpt`)
+
+- `opt`本身(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`與資金費率五函數):`undefined`與`null`視為未給,其餘非一般物件(陣列、字串、數值、布林、函數、Map、類別實例、已撤銷之Proxy等)拒絕`invalid opt: must be an object`(輸入參數檢測規格V4).
+- `opt.proxy`(送出請求之六函數:`downloadData`、`saveData`、`syncData`、`downloadFunding`、`saveFunding`、`syncFunding`):`undefined`與`null`視為未給;給了任何值(含`false`、空字串、`{}`、讀取拋錯)即拒絕`invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY`(不帶值).`readFunding`、`aggregateFunding`、`getIntervalPlan`不送請求,不檢查此鍵(V7).代理為行程層級:`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`加`HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`.
+- 判定先於任何連網、建夾、寫檔、啟動計時器(async者reject、sync者throw),且先於讀取資料口徑與寫入目標之選項;套件內部傳給下層函數之opt不得帶`proxy`.
+- 盤點:`Grep "checkNetOpt\(" src`(定義於`opts.mjs`,呼叫於上列六函數之入口:`downloadData.mjs`、`saveData.mjs`、`syncData.mjs`、`downloadFunding.mjs`、`saveFunding.mjs`、`syncFunding.mjs`);`Grep "checkOpt\(" src`(另含`intervals.mjs`之`getIntervalPlan`、`aggregateFunding.mjs`、`saveFunding.mjs`之`readFunding`);`Grep "proxy" src`(只在`opts.mjs`之判定與各JSDoc).
+- 測試:`api-entrances` N7~N9(入口×值之全表、零副作用、`undefined`與`null`照常);`api-http` H9(子行程經本機假代理);`unit-funding` U3c.
+
+### W26 寫入console之請求網址經遮罩(主控裁定;`src/maskRequestUrl.mjs`,依跨套件規格〈診斷輸出與遮罩〉D1、D3)
+
+- 凡把請求網址寫入console或其他紀錄之處,一律經`maskRequestUrl`.現有站點只有`downloadDataDetail`之`url`訊息(`downloadData`、`saveData`、`syncData`取不到數據時;網址為曾取得2xx回應之最終網址,未取得者空白);資金費率函數之訊息不帶網址(W17、W22),回傳值、`failed[]`、拒絕值與`_gaps.json`不含網址.完整網址照常顯示(不改回空白);帳密不插回.
+- 遮罩函數用wsemi之`maskDiagText`(單一實作),本套件只宣告查詢字串之樣式(`QUERY_PATTERNS`):
+  - 其內建樣式(網址帳密、`password`、`passwd`、`pwd`、`secret`、`token`、`authorization`、`api_key`、`apikey`、`api-key`、`x-api-key`之鍵值對、Bearer)照用,不關閉(路徑內之鍵值對靠它).
+  - 宣告之樣式作用於第一個`?`起、以`?`、`&`、`;`分隔之各段:①名稱=值(值含`=`以外之字元)而名稱不**恰為**`symbol`、`interval`、`startTime`、`endTime`、`limit`者(含大小寫不同、百分比編碼之名稱)遮其值(名稱保留);②沒有值之段(沒有`=`,或`=`之後只有`=`——整段即權杖而帶base64補位者,名稱部分即權杖)整段遮罩.
+- **何以未列名者一律遮罩,而非列舉秘密鍵名**(依主控原則〈預設拒絕〉):端點自帶與轉址帶入之參數名稱無法列舉(`signature`、`key`、`sig`、各家簽章網址之參數、百分比編碼之名稱);`maskDiagText`之內建鍵名與`getDiagSecrets`之查詢鍵名皆不含`signature`與單獨之`key`.代價:端點自帶之非秘密參數亦顯示為`***`.
+- **未採之函數**:`maskDiagUrl`只回`scheme://***`(用於回顯連線字串),自組參數無法照常可讀;`maskDiagErr`供對外錯誤值(本處是診斷輸出之字串);`getDiagSecrets`之`urls`來源會把端點整串列為秘密,主機與路徑一併消失.
+- 本套件自組之查詢參數名稱新增時,須列入`maskRequestUrl.mjs`之`SELF_PARAMS`.
+- 已知限制:路徑內之權杖(非鍵值對形式)不遮;主機名稱以`token`、`secret`等結尾且帶埠號者,內建鍵值對樣式會把其後內容一併遮掉(多遮);超過20000字元之網址截短.
+- 盤點:`Grep "console\.log\('url'" src`(註解行除外,每處引數皆為`maskRequestUrl(...)`);`Grep "response\.url|res\.url" src`(最終網址之讀取處只有`requestKlines.mjs`之回傳與`downloadData.mjs`之取值);`Grep "requestKlines\(|requestRows\(" src`逐一核對各呼叫之查詢參數名稱皆列於`SELF_PARAMS`.
+- 測試:`api-http` H8、H10(鍵名與大小寫、形狀、路徑、帳密、轉址、自組參數可讀、請求不受影響)、H11(六個送請求函數×七種回應,console各列不含秘密值)、H12(跨套件規格D5:wsemi共用語料`_diagCases`之固定秘密置於本套件之呼叫路徑).
+
 ## 站點與判準總表(盤點)
 
 | 項 | 指令 | 預期 |
@@ -200,7 +233,10 @@
 | 取得方式之判定 | `Grep "getIntervalPlan\(" src` | `saveData.mjs`、`syncData.mjs`、`WDwdataBinace.mjs`(匯出) |
 | 舊訊息殘留 | `Grep "invalid interval\[" src test` | 0 |
 | 對週期表以`in`判定 | `Grep "haskey" src` | 0 |
-| 請求之站點 | `Grep "axios\." src` | 只在`requestKlines.mjs`(`requestOnce`;K線與資金費率共用) |
+| 請求之站點 | `Grep "fetch\(" src` | 只在`requestKlines.mjs`(`requestOnce`;K線與資金費率共用;W24) |
+| 請求網址之輸出 | `Grep "maskRequestUrl\(" src` 與 `Grep "console\.log\('url'" src` | 定義於`maskRequestUrl.mjs`,呼叫只在`downloadData.mjs`之`url`訊息;`url`訊息之引數皆經它(W26) |
+| 第三方HTTP用戶端之殘留 | `Grep "from 'axios'" src test` 與 `package.json`之dependencies | 0 |
+| opt本身與opt.proxy之判定 | `Grep "checkNetOpt\(\|checkOpt\(" src` | 見W25之站點全集 |
 | 重試之等待 | `Grep "timers.sleep\|delay\(" src` | `timers.sleep`只在`requestKlines.mjs`之重試與`downloadFunding.mjs`之`paceRequest`(W18);`delay(100)`只在`KLINE_SHAPE.afterOk`(K線之2xx回應後) |
 | 回應之形狀 | `Grep "requestRows\(\|KLINE_SHAPE\|isFundingData" src` | `requestRows`定義於`requestKlines.mjs`,呼叫者為`requestKlines`(`KLINE_SHAPE`)與`downloadFunding.mjs`之`fetchFundingRows` |
 | 資金費率之資料夾 | `Grep "FUNDING_FOLDER" src` | `saveFunding.mjs`(定義、`saveFunding`、`readFunding`) |
@@ -214,6 +250,7 @@
 
 ## 破壞性變更紀錄
 
+- HTTP改用內建fetch、opt收嚴(相對1.0.81;W24、W25):見README〈Breaking changes〉末項(分套件進入點`dist`與直接匯入`src/`兩種使用端)——移除`axios`依賴;`opt.proxy`給了即拒(原忽略);`downloadData`、`saveData`、`syncData`、`getIntervalPlan`之`opt`非一般物件即拒(原靜默用預設);`dist`使用端:`User-Agent`、`Accept`改變,`url`訊息由空改為經遮罩之網址(W26),`ERR_NETWORK`改具體代碼;`src`使用端另:環境代理須`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`、其餘標頭預設值、連線與回應之等待上限、轉址次數、保留埠、`url`訊息經遮罩(不帶帳密,自組參數以外之查詢值為`***`;W26).合法值之K線之查詢字串、檔案、console(取得數據者)、回傳不變(`parity.mjs --allow-client-headers`;對`src`與`dist`之墊片皆對拍).
 - 資金費率(Gitea #252,W17~W22):只新增函數與匯出(`requestKlines.mjs`匯出`FETCH_OPTS`、`requestRows`、`isKlineData`,`classifyResult`多一個可省略之參數;`aggregateData.mjs`匯出`decSum`;`WDwdataBinace()`多5個函數),既有函數之行為不因新增而改.
 - 路徑參數收嚴與同步間隔(同為Gitea #252之版,相對1.0.80;W23、W11):見README〈Breaking changes〉末項——`name`、`type`、`readGaps`之`folder`須為單一資料夾名;`saveData`、`syncData`之`opt.fdData`給了而無效(非字串、空字串、含NUL、讀取拋錯;原非字串與空字串改用`./data`)即拒,`readGaps`之`fdData`含NUL即拒;K線函數該等參數之訊息改為`invalid <名稱>: must ...`;`syncData`之`timeSyncInterval`判定同`syncFunding`(超過2147483647、十六進位、二進位、八進位與遺失精度之字串改用預設).合法值之請求、檔案、console、回傳不變(`test/tools/parity.mjs`).
 - 本次(相對1.0.59):見README〈Breaking changes〉——`aggregateFrom`預設一律`'auto'`、不支援之週期鍵之訊息、無效時區之拋錯時機、`syncData`建立時即檢查.

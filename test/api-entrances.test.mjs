@@ -7,7 +7,7 @@ import WDwdataBinace from '../src/WDwdataBinace.mjs'
 import { FUNDING_FOLDER } from '../src/saveFunding.mjs'
 
 
-//規格: sgud/rule/rulebook.md W23(組成路徑之參數: 各入口同一判定, 先於任何連網、建夾、寫檔、啟動計時器)、W11(syncData之同步間隔); README〈Breaking changes〉
+//規格: sgud/rule/rulebook.md W23(組成路徑之參數: 各入口同一判定, 先於任何連網、建夾、寫檔、啟動計時器)、W11(syncData之同步間隔)、W25(opt本身與已移除之opt.proxy); README〈Breaking changes〉
 
 let fdRoot = path.resolve('./test/_tmp/api-entrances')
 
@@ -436,6 +436,138 @@ describe('api-entrances', function() {
         }
         finally {
             console.warn = warn
+        }
+    })
+
+    //OPT_ENTRIES, 收opt之各公開入口; net者會送出請求(收opt.proxy之檢查)
+    let OPT_ENTRIES = [
+        { id: 'downloadData', async: true, net: true, call: (a) => wdd.downloadData(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, '1h', a.opt) },
+        { id: 'saveData(直接下載)', async: true, net: true, call: (a) => wdd.saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', a.opt) },
+        { id: 'saveData(合併)', async: true, net: true, call: (a) => wdd.saveData('BTC', 'price', ep(), 'TESTUSDT', '1day', a.opt) },
+        { id: 'syncData', net: true, call: (a) => wdd.syncData('BTC', 'price', ep(), 'TESTUSDT', a.opt) },
+        { id: 'downloadFunding', async: true, net: true, call: (a) => wdd.downloadFunding(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, a.opt) },
+        { id: 'saveFunding', async: true, net: true, call: (a) => wdd.saveFunding('BTC', 'funding', ep(), 'TESTUSDT', a.opt) },
+        { id: 'syncFunding', net: true, call: (a) => wdd.syncFunding('BTC', 'funding', ep(), 'TESTUSDT', a.opt) },
+        { id: 'getIntervalPlan', call: (a) => wdd.getIntervalPlan('4hr', a.opt) },
+        { id: 'readFunding', call: (a) => wdd.readFunding(deep, 'BTC', 'funding', a.opt) },
+        { id: 'aggregateFunding', call: (a) => wdd.aggregateFunding([], '4hr', a.opt) },
+    ]
+
+    //revoked, 已撤銷之Proxy(讀取即拋)
+    let revoked = () => {
+        let r = Proxy.revocable({}, {})
+        r.revoke()
+        return r.proxy
+    }
+
+    //quiet, 於寫入守門、假計時器與console收集下執行f; 回傳{ writes, delays }
+    let quiet = async (f) => {
+        let t = spyTimers()
+        let log = captureLog()
+        reqs = 0
+        guardFs()
+        try {
+            await f(log, t)
+        }
+        finally {
+            unguardFs()
+            log.restore()
+            t.restore()
+        }
+        return { writes, delays: t.delays }
+    }
+
+    it('N7 各入口之opt本身給了而非一般物件(undefined與null除外)即拒, 固定訊息, 不連網、不建夾、不寫檔、未啟動計時器', async function() {
+        //W25: opt本身(輸入參數之檢測機制 V4); K線與資金費率同一判定
+        let bad = ['opt', '', 0, 7, NaN, true, false, [], [{ timeZone: 'UTC' }], () => ({}), Symbol('s'), 10n, new Map(), new (class Cfg {})(), new Date(0), Object.create({ timeZone: 'UTC' }), revoked()]
+        let n = 0
+        let r = await quiet(async () => {
+            for (let en of OPT_ENTRIES) {
+                for (let i = 0; i < bad.length; i++) {
+                    await refused(en, { opt: bad[i] }, 'invalid opt: must be an object', `${en.id} 第${i}案`)
+                    n++
+                }
+            }
+        })
+        assert.strictEqual(n, 10 * 17, '前提: 入口與無效值之組合數')
+        assert.deepStrictEqual([reqs, r.writes, r.delays], [0, [], []])
+    })
+
+    it('N8 會送出請求之各入口給了opt.proxy(任何值, 含讀取拋錯)即拒, 固定訊息(不帶值), 不連網、不建夾、不寫檔、未啟動計時器', async function() {
+        //W25: opt.proxy已移除(代理改由執行環境); 給了即拒, 先於任何副作用
+        let msg = 'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'
+        let vs = [{ protocol: 'http', host: '127.0.0.1', port: 9 }, 'http://user:SECRET@127.0.0.1:9', '', 0, false, true, NaN, {}, [], () => null]
+        let base = () => ({ fdData: path.join(fdRoot, 'proxy-refused'), dayStart: recent, timeZone: 'UTC' })
+        let n = 0
+        let r = await quiet(async () => {
+            for (let en of OPT_ENTRIES.filter((e) => e.net)) {
+                for (let [i, v] of vs.entries()) {
+                    await refused(en, { opt: { ...base(), proxy: v } }, msg, `${en.id} 第${i}案`)
+                    n++
+                }
+                let getter = Object.defineProperty(base(), 'proxy', {
+                    enumerable: true,
+                    get() {
+                        throw new Error('SECRET-GETTER')
+                    },
+                })
+                await refused(en, { opt: getter }, msg, `${en.id} 讀取拋錯`)
+                //與其他無效之opt並存時, 仍先拒絕proxy(先於讀取資料口徑與寫入目標之選項)
+                await refused(en, { opt: { proxy: 'x', fdData: 7, timeZone: 'No/Zone' } }, msg, `${en.id} 併其他無效值`)
+            }
+        })
+        assert.strictEqual(n, 7 * 10, '前提: 入口與proxy值之組合數')
+        assert.deepStrictEqual([reqs, r.writes, r.delays, fs.existsSync(path.join(fdRoot, 'proxy-refused'))], [0, [], [], false])
+    })
+
+    it('N9 opt.proxy為undefined、null或未給, 與opt為undefined、null者照常執行', async function() {
+        //W25: undefined與null視為未給; 合法呼叫之行為不變
+        let given = { absent: {}, undef: { proxy: undefined }, nul: { proxy: null } }
+        let t = spyTimers()
+        let log = captureLog()
+        let cwd = process.cwd()
+        let here = path.join(fdRoot, 'opt-cwd')
+        fs.mkdirSync(here, { recursive: true })
+        reqs = 0
+        try {
+            process.chdir(here) //opt未給者寫到<工作目錄>/data
+            let round = 0
+            for (let [id, o] of Object.entries(given)) {
+                round++
+                let fdData = path.join(fdRoot, `proxy-${id}`)
+                let k = { fdData, dayStart: recent, timeZone: 'UTC', ...o }
+                let f = { fdData, dayStart: recent, timeZone: 'UTC', timeRequestGap: 0, ...o }
+                let n = reqs
+                assert.strictEqual(await wdd.downloadData(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, '1h', { ...o }), undefined, id)
+                let rk = await wdd.saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', { ...k })
+                assert.deepStrictEqual([rk.items.length, fs.statSync(path.join(fdData, 'BTC', 'price', '4hr')).isDirectory()], [1, true], id)
+                assert.deepStrictEqual(await wdd.downloadFunding(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, { ...f }), [], id)
+                assert.strictEqual((await wdd.saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { ...f })).complete, true, id)
+                assert.strictEqual(reqs - n, 4, `${id} 請求數`)
+                let p = wdd.syncData('S', 'price', ep(), 'TESTUSDT', { ...k, useShowLog: true, interval: '4hr' })
+                p.run()
+                p.stop()
+                await log.waitFor('syncData finish', round)
+                let q = wdd.syncFunding('S', 'funding', ep(), 'TESTUSDT', { ...f, useShowLog: true })
+                q.run()
+                q.stop()
+                await log.waitFor('syncFunding finish', round)
+                assert.strictEqual(fs.statSync(path.join(fdData, 'S', 'price', '4hr')).isDirectory(), true, `syncData ${id}`)
+                assert.strictEqual(reqs - n, 6, `${id} 同步任務各一次請求`)
+            }
+            //opt本身為undefined與null
+            for (let opt of [undefined, null]) {
+                assert.strictEqual(await wdd.downloadData(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, '1h', opt), undefined)
+                assert.deepStrictEqual(wdd.getIntervalPlan('1day', opt), wdd.getIntervalPlan('1day', {}))
+                assert.deepStrictEqual(wdd.aggregateFunding([], '1day', opt), [])
+                assert.deepStrictEqual(wdd.readFunding(path.join(here, 'data'), 'BTC', 'funding', opt), [])
+                assert.deepStrictEqual(await wdd.downloadFunding(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, opt), [])
+            }
+        }
+        finally {
+            process.chdir(cwd)
+            log.restore()
+            t.restore()
         }
     })
 

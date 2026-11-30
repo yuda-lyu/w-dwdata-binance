@@ -10,6 +10,7 @@ import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import { fetchFundingRows, getFundingHooks, logFundingFail } from './downloadFunding.mjs'
 import { reDec, reRateType, fundingKey, checkStr, checkEndpoint, checkOpt, readTimeZone, readDayStart, readFdData, readRunOpts } from './fundingCommon.mjs'
+import { checkNetOpt } from './opts.mjs'
 import { checkPathRoot, checkPathName } from './checkPaths.mjs'
 
 
@@ -208,6 +209,7 @@ let mergeMonth = (fd, tag, vs, timeZone) => {
  * @param {String} endpoint - 資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'
  * @param {String} symbol - 交易對，例如 'BTCUSDT'
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
+ * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadFunding
  * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00)；已有合格之月檔者自其末筆續抓。決定資料口徑，給了而無效即拒絕
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與月檔之分月所用之時區；決定資料口徑，給了而無效即拒絕
  * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，給了而無效(非字串、空字串、含NUL)即拒絕
@@ -230,7 +232,7 @@ let saveFunding = async (name, type, endpoint, symbol, opt = {}) => {
     checkPathName(type, 'type')
     checkEndpoint(endpoint)
     checkStr(symbol, 'symbol')
-    opt = checkOpt(opt)
+    opt = checkNetOpt(opt)
 
     //決定資料口徑與寫入目標之選項, 給了而無效即拋(先於任何連網、建夾、寫檔)
     let dayStart = readDayStart(opt)

@@ -5,10 +5,11 @@ import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import join from 'lodash-es/join.js'
-import iseobj from 'wsemi/src/iseobj.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import { getFetchOpts, requestKlines } from './requestKlines.mjs'
+import { checkNetOpt } from './opts.mjs'
+import maskRequestUrl from './maskRequestUrl.mjs'
 
 
 ot.extend(utc)
@@ -20,6 +21,7 @@ ot.extend(timezone)
  * 某根K線若於擷取當下尚未收棒，其結束時間改為擷取時刻；此僅為提示，不保證其餘各根已定稿(幣安於名目收棒後仍可能短暫回傳非定稿值)，亦非判定未收棒之充要條件(幣安停機時段之歷史K線結束時間本即早於名目收棒)。
  * 回應若非陣列(例如HTML頁面或錯誤物件)，或其中有非陣列之列，視為無數據。
  * 請求失敗時重試(預設3次，間隔1、3、9秒)：連線錯誤、逾時(opt.timeRequest，預設30秒)、HTTP 5xx、429(有Retry-After且不超過opt.timeRetryMax時依之)、403、HTTP 2xx而回應非陣列；HTTP 400與其餘4xx不重試，418(IP封鎖)不重試。請求成功時不多送請求、不多等待。
+ * 無數據(含回應不合格與重試後仍失敗)時印 url 訊息，內容為曾取得2xx回應之最終(轉址後)請求網址(未取得者為空白)，經遮罩：網址帳密與憑證鍵值對以***取代，查詢字串中本套件自組之symbol、interval、startTime、endTime、limit以外之各值以***取代(參數名稱保留)；協定、主機與路徑照常顯示(路徑內之秘密不遮)。
  *
  * @async
  * @function downloadData
@@ -28,9 +30,9 @@ ot.extend(timezone)
  * @param {string} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'
  * @param {string} timeEnd - 結束時間，格式為 'YYYY-MM-DDTHH:mm:ss'
  * @param {string} interval - K 線資料間隔時間，例如 '1m', '5m', '1h' 等
- * @param {Object} [opt={}] - 可選參數設定
+ * @param {Object} [opt={}] - 可選參數設定(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be an object')
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致
- * @param {Object} [opt.proxy] - 代理伺服器設定，符合 axios proxy 格式 `{ protocol, host, port }`
+ * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(先於任何連網)。請求以執行環境內建之fetch送出，代理改為行程層級之設定：以環境變數NODE_USE_ENV_PROXY=1(Node 24)或啟動參數--use-env-proxy啟用，再以HTTPS_PROXY、HTTP_PROXY指定代理、NO_PROXY指定不經代理之主機；未啟用時不理會HTTPS_PROXY等變數
  * @param {boolean} [opt.useConvertToCsv=true] - 是否將結果轉換為 CSV 字串格式
  * @param {Integer} [opt.retryTimes=3] - 請求失敗後之重試次數(非負整數)，0代表不重試
  * @param {Integer} [opt.timeRetry=1000] - 第i次重試前等待timeRetry*3^(i-1)毫秒(預設1、3、9秒；非負整數，上限2147483647)，每次等待不超過timeRetryMax
@@ -123,6 +125,9 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
         throw new Error('invalid interval')
     }
 
+    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網)
+    opt = checkNetOpt(opt)
+
     //fo, 重試與逾時之選項, 給了而無效改用預設(不拋)
     let fo = getFetchOpts(opt)
 
@@ -138,12 +143,6 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
             return ot().tz(timeZone)
         }
         return ot.tz(input, timeZone)
-    }
-
-    //proxy
-    let proxy = get(opt, 'proxy')
-    if (!iseobj(proxy)) {
-        proxy = {}
     }
 
     //useConvertToCsv
@@ -195,7 +194,7 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
                 console.log(`invalid response for symbol[${symbol}]`)
             }
             if (response && response.status >= 200 && response.status < 300) {
-                url = get(response, 'request.res.responseUrl', '')
+                url = response.url //最終(轉址後)之請求網址
             }
         },
         log,
@@ -267,7 +266,7 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
 
     //check
     if (size(rs) === 0) {
-        console.log('url', url)
+        console.log('url', maskRequestUrl(url))
         console.log(`invalid k-data for symbol[${symbol}]`)
         return r
     }

@@ -7,7 +7,8 @@ import isestr from 'wsemi/src/isestr.mjs'
 import pmKeyMutex from 'wsemi/src/pmKeyMutex.mjs'
 import timers from './timers.mjs'
 import { requestRows } from './requestKlines.mjs'
-import { reDec, reRateType, rateTypeOf, fundingKey, checkStr, checkEndpoint, checkTime, checkOpt, readTimeZone, readRunOpts } from './fundingCommon.mjs'
+import { reDec, reRateType, rateTypeOf, fundingKey, checkStr, checkEndpoint, checkTime, readTimeZone, readRunOpts } from './fundingCommon.mjs'
+import { checkNetOpt } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -242,6 +243,7 @@ let toFundingRecord = (v, timeZone) => {
  * @param {String} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，年份0100以後)
  * @param {String} timeEnd - 結束時間，格式同timeStart(含該秒)，不得早於timeStart
  * @param {Object} [opt={}] - 可選參數設定(一般物件；undefined與null視為未給)
+ * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'；代理為行程層級之設定，見downloadData
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串之時區(IANA時區名或執行環境支援之固定偏移)；決定資料口徑，給了而無效即拒絕
  * @param {Integer} [opt.limit=1000] - 每頁筆數(2~1000)
  * @param {Integer} [opt.timeRequestGap=3500] - 相鄰兩次請求至少相隔之毫秒數(非負整數，上限2147483647；0為不節制)
@@ -289,7 +291,7 @@ let downloadFundingDetail = async (endpoint, symbol, timeStart, timeEnd, opt = {
     checkStr(symbol, 'symbol')
     checkTime(timeStart, 'timeStart')
     checkTime(timeEnd, 'timeEnd')
-    opt = checkOpt(opt)
+    opt = checkNetOpt(opt)
 
     //timeZone, 給了而無效即拋(先於任何連網)
     let timeZone = readTimeZone(opt)

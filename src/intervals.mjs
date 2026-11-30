@@ -3,6 +3,7 @@ import keys from 'lodash-es/keys.js'
 import maxBy from 'lodash-es/maxBy.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isday from 'wsemi/src/isday.mjs'
+import { checkOpt } from './opts.mjs'
 
 
 //ANCHOR_SEC, 原生格線之錨點偏移(秒), 1week開於週一UTC 00:00(epoch為週四, 偏移4天), 其餘為UTC epoch之整數倍
@@ -191,7 +192,7 @@ let getOffsets = (timeZone, dayStart = '2020-01-01') => {
  *
  * @function getIntervalPlan
  * @param {String} interval - 週期鍵，見getIntervals
- * @param {Object} [opt={}] - 設定參數
+ * @param {Object} [opt={}] - 設定參數(一般物件；undefined與null視為未給，其餘拋'invalid opt: must be an object')
  * @param {String} [opt.aggregateFrom='auto'] - 'auto'、'none'或基底週期鍵；undefined與null視為未給，給了而無效者拋錯
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時區
  * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始日，供檢查期間內之偏移與組資料夾名
@@ -221,6 +222,9 @@ let getIntervalPlan = (interval, opt = {}) => {
         throw new Error(`invalid interval: must be one of ${ks.join(', ')}`)
     }
     let dataSec = kp[interval].dataSec
+
+    //opt本身, undefined與null視為未給, 其餘須為一般物件
+    opt = checkOpt(opt)
 
     //aggregateFrom, undefined與null視為未給(改用'auto'), 給了而無效即拋(決定資料口徑, 改用預設會使輸出靜默錯置)
     let aggregateFrom = get(opt, 'aggregateFrom')

@@ -196,7 +196,7 @@ describe('api-requestKlines', function() {
 
     it('K9 classifyResult 之各類', function() {
         //W14
-        let res = (status, data, headers = {}) => ({ response: { status, data, headers }, err: null, aborted: false })
+        let res = (status, data, headers = {}) => ({ response: { status, data, headers: new Headers(headers) }, err: null, aborted: false })
         assert.deepStrictEqual(classifyResult(res(200, [])), { kind: 'ok', httpStatus: 200, code: null, retryAfter: null, retry: false })
         assert.strictEqual(classifyResult(res(200, [[1], 2])).kind, 'invalidResponse')
         assert.strictEqual(classifyResult(res(200, { code: 0 })).kind, 'invalidResponse')

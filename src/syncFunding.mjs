@@ -2,8 +2,9 @@ import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
 import saveFunding from './saveFunding.mjs'
-import { checkStr, checkEndpoint, checkOpt, readTimeZone, readDayStart, readFdData, readRunOpts } from './fundingCommon.mjs'
+import { checkStr, checkEndpoint, readTimeZone, readDayStart, readFdData, readRunOpts } from './fundingCommon.mjs'
 import { checkPathName } from './checkPaths.mjs'
+import { checkNetOpt } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -20,6 +21,7 @@ ot.extend(timezone)
  * @param {String} endpoint - 資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'
  * @param {String} symbol - 交易對(如 'BTCUSDT')
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
+ * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拋錯(未啟動計時器)，見downloadFunding
  * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日，透傳給saveFunding；給了而無效即拋
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時區，透傳給saveFunding；給了而無效即拋
  * @param {String} [opt.fdData='./data'] - 資料儲存的根資料夾；給了而無效即拋
@@ -42,7 +44,7 @@ let syncFunding = (name, type, endpoint, symbol, opt = {}) => {
     checkPathName(type, 'type')
     checkEndpoint(endpoint)
     checkStr(symbol, 'symbol')
-    opt = checkOpt(opt)
+    opt = checkNetOpt(opt)
 
     //決定資料口徑與寫入目標之選項, 建立時即檢查(無效即拋, 先於啟動任何計時器)
     let dayStart = readDayStart(opt)

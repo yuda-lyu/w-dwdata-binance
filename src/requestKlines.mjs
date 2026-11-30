@@ -1,4 +1,3 @@
-import axios from 'axios'
 import get from 'lodash-es/get.js'
 import some from 'lodash-es/some.js'
 import isarr from 'wsemi/src/isarr.mjs'
@@ -39,22 +38,93 @@ let getFetchOpts = (opt = {}) => {
 }
 
 
-//requestOnce, 送出一次GET; 自送出至收完回應超過timeRequest即中止, 任何HTTP狀態皆回傳回應而不拋
-let requestOnce = async (url, params, timeRequest) => {
+//ERR_CODES, 內建fetch(undici)之錯誤代碼對應至訊息與回傳所用之代碼: 未收到回應即中斷、各類逾時(內建fetch另有連線10秒、回應標頭與本體各300秒之上限)
+let ERR_CODES = {
+    UND_ERR_SOCKET: 'ECONNRESET',
+    UND_ERR_CONNECT_TIMEOUT: 'ETIMEDOUT',
+    UND_ERR_HEADERS_TIMEOUT: 'ETIMEDOUT',
+    UND_ERR_BODY_TIMEOUT: 'ETIMEDOUT',
+}
+
+
+//decodeSafe, 百分比解碼, 解不出者原樣
+let decodeSafe = (v) => {
+    try {
+        return decodeURIComponent(v)
+    }
+    catch (err) {
+        return v
+    }
+}
+
+
+//buildRequest, 端點與查詢參數組成請求之網址與標頭: 端點之#以後不送出, 既有之查詢字串保留並以'&'接上參數(以URLSearchParams組);
+//端點含帳密者改以Authorization(Basic)標頭送出(內建fetch不接受網址內帳密); 只支援http與https; 明給Accept: application/json, 其餘標頭為內建fetch之預設
+let buildRequest = (endpoint, params) => {
+    let u = new URL(endpoint) //無法解析者拋TypeError, code為'ERR_INVALID_URL'
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+        throw Object.assign(new TypeError('unsupported protocol'), { code: 'ERR_BAD_REQUEST' })
+    }
+    let headers = { Accept: 'application/json' }
+    if (u.username !== '' || u.password !== '') {
+        headers.Authorization = `Basic ${Buffer.from(`${decodeSafe(u.username)}:${decodeSafe(u.password)}`).toString('base64')}`
+        u.username = ''
+        u.password = ''
+    }
+    let search = u.search
+    u.search = ''
+    u.hash = ''
+    return { url: `${u.href}${search ? `${search}&` : '?'}${new URLSearchParams(params)}`, headers }
+}
+
+
+//parseBody, 回應本體(內建fetch之text()以UTF-8解碼並去除BOM): 可解析為JSON者回傳解析值, 否則(含空字串)回傳原字串, 是否合格由classifyResult依形狀判定
+let parseBody = (text) => {
+    try {
+        return JSON.parse(text)
+    }
+    catch (err) {
+        return text
+    }
+}
+
+
+//getErrCode, 未取得回應之代碼: 逾時中止者'ERR_CANCELED'; 已收到回應標頭而收本體時連線中斷者'ERR_BAD_RESPONSE'; 轉址次數超過上限者'ERR_FR_TOO_MANY_REDIRECTS';
+//其餘取錯誤之cause(或錯誤本身)之字串code, 再依ERR_CODES對應; 無代碼者null. received為是否已收到回應標頭
+let getErrCode = (err, aborted, received) => {
+    if (aborted) {
+        return 'ERR_CANCELED'
+    }
+    let code = get(err, 'cause.code', get(err, 'code', null))
+    if (received && code === 'UND_ERR_SOCKET') {
+        return 'ERR_BAD_RESPONSE'
+    }
+    if (get(err, 'cause.message') === 'redirect count exceeded') {
+        return 'ERR_FR_TOO_MANY_REDIRECTS'
+    }
+    if (typeof code !== 'string') {
+        return null
+    }
+    return Object.prototype.hasOwnProperty.call(ERR_CODES, code) ? ERR_CODES[code] : code
+}
+
+
+//requestOnce, 以Node內建之fetch送出一次GET; 自送出至收完回應超過timeRequest即中止, 任何HTTP狀態皆回傳回應而不拋(3xx依fetch之預設跟隨)
+//成功收完回應時response為{ status, headers(Headers), data(見parseBody), url(最終網址) }, err為null; 否則response為null, err只帶代碼{ code }(不含網址)
+let requestOnce = async (endpoint, params, timeRequest) => {
     let ac = new AbortController()
     let timer = setTimeout(() => {
         ac.abort()
     }, timeRequest)
+    let res = null
     try {
-        let response = await axios.get(url, {
-            params,
-            signal: ac.signal,
-            validateStatus: () => true,
-        })
-        return { response, err: null, aborted: false }
+        let r = buildRequest(endpoint, params)
+        res = await fetch(r.url, { headers: r.headers, signal: ac.signal })
+        let data = parseBody(await res.text())
+        return { response: { status: res.status, headers: res.headers, data, url: res.url }, err: null, aborted: false }
     }
     catch (err) {
-        return { response: null, err, aborted: ac.signal.aborted }
+        return { response: null, err: { code: getErrCode(err, ac.signal.aborted, res !== null) }, aborted: ac.signal.aborted }
     }
     finally {
         clearTimeout(timer)
@@ -64,11 +134,15 @@ let requestOnce = async (url, params, timeRequest) => {
 
 //parseRetryAfter, Retry-After標頭(秒數或HTTP日期)轉為毫秒, 無或無法解析時為null
 let parseRetryAfter = (response) => {
-    let v = get(response, ['headers', 'retry-after'])
-    if (typeof v !== 'string' && typeof v !== 'number') {
+    let v = response.headers.get('retry-after')
+    if (v === null) {
         return null
     }
-    v = String(v).trim()
+    v = v.trim()
+    let m = v.match(/^(\d+|.*?GMT)\s*,/) //重複之標頭由Headers以', '串接, 取第一個
+    if (m) {
+        v = m[1]
+    }
     if (/^\d+$/.test(v)) {
         return Number(v) * 1000
     }
@@ -95,7 +169,7 @@ let isKlineData = (data) => isarr(data) && !some(data, (v) => !isarr(v))
  * kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回應為陣列、各列皆為陣列，含空陣列)、'invalidResponse'(HTTP 2xx而回應不合格，例如代理或防火牆之HTML頁面)、'rateLimited'(429)、'banned'(418)、'blocked'(403)、'badRequest'(400，交易對、週期或參數有誤)、'httpError'(其餘之HTTP狀態)、'timeout'(逾時)、'network'(連線錯誤等無回應)。
  *
  * @function classifyResult
- * @param {Object} rr - requestOnce之回傳
+ * @param {Object} rr - requestOnce之回傳{ response, err, aborted }，response為{ status, headers(Headers，讀Retry-After), data, url }，err為{ code }
  * @param {Function} [isData=isKlineData] - 判定2xx回應之內容是否合格之函數(data) => Boolean，未給時為K線之形狀(isKlineData)；資金費率等物件之陣列之端點另給其判定函數
  * @returns {Object} 回傳物件 { kind, httpStatus, code, retryAfter, retry }，code為交易所錯誤回應之數字代碼(無則null)，retryAfter為Retry-After之毫秒數(無則null)，retry為是否重試
  */

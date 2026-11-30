@@ -105,7 +105,7 @@ describe('unit-funding', function() {
 
     it('U2 classifyResult: 未給判定函數時仍為K線之形狀(物件之陣列為不合格); 給資金費率之判定時K線之形狀為不合格', function() {
         //W17: K線之分類不變; 資金費率端點以其形狀判定
-        let res = (status, data) => ({ response: { status, data, headers: {} }, err: null, aborted: false })
+        let res = (status, data) => ({ response: { status, data, headers: new Headers() }, err: null, aborted: false })
         let p = { startTime: 0, endTime: T0 * 2, limit: 1000 }
         let fundingBody = [row(0), row(1)]
         let klineBody = [[T0, '1', '2', '0', '1', '3', T0 + 1, '4', 5, '6', '7', '0']]

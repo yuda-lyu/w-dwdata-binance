@@ -1,8 +1,10 @@
 //對拍工具: 比對「基準版」與「現行版」之 saveData 與 downloadData 於未給新選項、請求皆成功且交易所無缺根時之外部可觀察行為是否逐位相同:
 //請求序列(查詢字串與全部標頭)、輸出樹(檔名、內容、修改時間)、console 輸出、回傳值(含鍵序)。
-//用法: node test/tools/parity.mjs --base <基準版之 src 資料夾> [--new ./src] [--quick] [--detail] [--mutate file|header|query|log|mtime|clock|return]
-//  --base 基準版之 src(例: 以 git archive 解出之發布版); --new 受測版之 src(預設 ./src); --quick 縮小矩陣;
+//用法: node test/tools/parity.mjs --base <基準版之 src 資料夾> [--new ./src] [--quick] [--detail] [--allow-client-headers] [--mutate file|header|query|log|mtime|clock|return]
+//  --base 基準版之 src(例: 以 git archive 解出之發布版; 其依賴須可自該處解析, 例如舊版之HTTP用戶端套件須裝於其上層之node_modules); --new 受測版之 src(預設 ./src); --quick 縮小矩陣;
+//  --allow-client-headers HTTP用戶端預設之標頭(見CLIENT_HEADERS)之差異只彙整列出、不計為差異(換用HTTP用戶端時用; 其餘標頭之差異一律計入);
 //  --mutate 只動受測版之一項(多寫一檔、多一個標頭、多一個查詢參數、多印一行、修改時間多1毫秒、多取一次現在、回傳多一鍵), 驗證本工具抓得到差異(應回報有差異, 離開碼 1)。
+//    header、query、clock 以包裝受測版呼叫之內建 fetch 植入, 受測版未經內建 fetch 送出時回報變異未套用(離開碼 2)。
 //每案以兩種時鐘各跑一輪: 固定之假時鐘, 與前進式假時鐘(每讀一次「現在」前進1毫秒, 令多取一次現在之差異顯現於修改時間)。
 //全程只連本機假交易所(listen(0))與假時鐘, 不連真實交易所。暫存於 ./tmp/parity/(結束時清除)。
 import fs from 'fs'
@@ -10,7 +12,6 @@ import path from 'path'
 import http from 'http'
 import crypto from 'crypto'
 import { pathToFileURL } from 'url'
-import axios from 'axios'
 
 
 let args = process.argv.slice(2)
@@ -24,10 +25,15 @@ let quick = args.indexOf('--quick') >= 0
 let detail = args.indexOf('--detail') >= 0 //列出前幾個差異之首個不同項
 let showLogAll = args.indexOf('--log') >= 0 //全部案皆開 useShowLog(預設隔案交替)
 let mutate = argOf('--mutate', '')
+let allowClientHeaders = args.indexOf('--allow-client-headers') >= 0
 if (!fs.existsSync(path.join(baseSrc, 'saveData.mjs')) || !fs.existsSync(path.join(newSrc, 'saveData.mjs'))) {
-    console.error('usage: node test/tools/parity.mjs --base <src> [--new ./src] [--quick] [--mutate <名稱>]')
+    console.error('usage: node test/tools/parity.mjs --base <src> [--new ./src] [--quick] [--allow-client-headers] [--mutate <名稱>]')
     process.exit(2)
 }
+
+//CLIENT_HEADERS, 由HTTP用戶端預設(或受測版明給Accept)之標頭名稱
+let CLIENT_HEADERS = ['accept', 'accept-encoding', 'accept-language', 'sec-fetch-mode', 'user-agent']
+let headerDiffs = new Map() //差異之(名稱、基準值、受測值) → 出現次數
 
 let H = 3600e3
 let D = 24 * H
@@ -35,10 +41,21 @@ let root = path.resolve('./tmp/parity')
 
 
 //假時鐘: 取代全域 Date(無參數之 new Date() 與 Date.now() 取注入之時刻; step 非 0 時每讀一次前進 step 毫秒)
+//HTTP用戶端內部之讀取(內建fetch收完回應時之計時等)不前進: 兩版所用之用戶端不同時其讀取次數不同, 非套件之行為
 let RealDate = globalThis.Date
 let clock = { now: 0, step: 0 }
+let reClientFrame = /node:internal\/deps\/undici\/|[\\/]node_modules[\\/](axios|follow-redirects)[\\/]/
+let clientReads = 0
 let readNow = () => {
     let v = clock.now
+    if (clock.step === 0) {
+        return v
+    }
+    let frame = String(new Error().stack).split('\n').slice(1).find((s) => s.indexOf('parity.mjs') < 0) || ''
+    if (reClientFrame.test(frame)) {
+        clientReads++
+        return v
+    }
     clock.now += clock.step
     return v
 }
@@ -148,35 +165,29 @@ let snapshot = (fd) => listFiles(fd).map((p) => {
 let norm = (v, fd) => JSON.stringify(v, (k, x) => (typeof x === 'string' ? x.split(fd).join('<ROOT>').split(fd.replace(/\\/g, '/')).join('<ROOT>') : x))
 
 //變異: 只套用於受測版(驗證本工具抓得到差異)
-let interceptorIds = []
+let fetchReal = globalThis.fetch
+let fetchMutants = {
+    header: (url, init) => fetchReal(url, { ...init, headers: { ...init.headers, 'X-Extra': '1' } }),
+    query: (url, init) => fetchReal(`${url}&extra=1`, init),
+    clock: (url, init) => {
+        Date.now() //多取一次現在
+        return fetchReal(url, init)
+    },
+}
+let mutantCalls = 0
 let beforeNew = () => {
-    if (mutate === 'header') {
-        interceptorIds.push(axios.interceptors.request.use((c) => {
-            c.headers['X-Extra'] = '1'
-            return c
-        }))
-    }
-    if (mutate === 'query') {
-        interceptorIds.push(axios.interceptors.request.use((c) => {
-            c.params = { ...c.params, extra: 1 }
-            return c
-        }))
-    }
-    if (mutate === 'clock') {
-        interceptorIds.push(axios.interceptors.request.use((c) => {
-            Date.now() //多取一次現在
-            return c
-        }))
+    if (fetchMutants[mutate]) {
+        globalThis.fetch = (url, init) => {
+            mutantCalls++
+            return fetchMutants[mutate](url, init)
+        }
     }
     if (mutate === 'log') {
         console.log('extra line')
     }
 }
 let afterNew = (fd, result) => {
-    for (let id of interceptorIds) {
-        axios.interceptors.request.eject(id)
-    }
-    interceptorIds = []
+    globalThis.fetch = fetchReal
     if (mutate === 'file') {
         fs.mkdirSync(fd, { recursive: true })
         fs.writeFileSync(path.join(fd, 'extra.txt'), 'x', 'utf8')
@@ -240,7 +251,20 @@ let compare = (cid, step, a, b) => {
             }
         }
     }
-    chk('requests(查詢字串與標頭)', JSON.stringify(a.reqs), JSON.stringify(b.reqs))
+    chk('requests(查詢字串)', JSON.stringify(a.reqs.map((r) => r.url)), JSON.stringify(b.reqs.map((r) => r.url)))
+    //標頭: 逐請求逐名比對; allowClientHeaders時CLIENT_HEADERS之差異只彙整列出
+    let ha = a.reqs.map((r) => r.headers)
+    let hb = b.reqs.map((r) => r.headers)
+    let strict = (hs) => JSON.stringify(hs.map((h) => Object.keys(h).filter((k) => !allowClientHeaders || CLIENT_HEADERS.indexOf(k) < 0).sort().map((k) => [k, h[k]])))
+    chk('headers(標頭)', strict(ha), strict(hb))
+    for (let i = 0; i < Math.min(ha.length, hb.length); i++) {
+        for (let n of CLIENT_HEADERS) {
+            if (ha[i][n] !== hb[i][n]) {
+                let k = `${n} | 基準=${JSON.stringify(ha[i][n])} | 受測=${JSON.stringify(hb[i][n])}`
+                headerDiffs.set(k, (headerDiffs.get(k) || 0) + 1)
+            }
+        }
+    }
     chk('tree(檔名、內容、修改時間)', JSON.stringify(a.tree), JSON.stringify(b.tree))
     chk('console', JSON.stringify(a.logs), JSON.stringify(b.logs))
     chk('result', a.result, b.result)
@@ -337,5 +361,14 @@ let sec = Math.round((performance.now() - t00) / 1000)
 console.log(`parity: 案 ${cases.length}(各含固定時鐘與前進式時鐘兩輪與 downloadData), 比對 ${nStep} 步, 請求 ${nReq} 次、檔 ${nFile} 個、console ${nLog} 列(皆以基準版計); 差異 ${diffs.length} 處; ${sec}s${mutate ? `; 變異: ${mutate}` : ''}`)
 for (let d of diffs.slice(0, 20)) {
     console.log('  DIFF', d)
+}
+console.log(`HTTP用戶端內部讀取現在 ${clientReads} 次(前進式時鐘不前進)`)
+console.log(`HTTP用戶端預設標頭之差異 ${headerDiffs.size} 種${allowClientHeaders ? '(未計入差異)' : ''}`)
+for (let [k, n] of [...headerDiffs.entries()].sort()) {
+    console.log(`  HEADER ${k} | ${n} 次`)
+}
+if (fetchMutants[mutate] && mutantCalls === 0) {
+    console.log(`變異 ${mutate} 未套用(受測版未經內建 fetch 送出)`)
+    process.exit(2)
 }
 process.exit(diffs.length === 0 ? 0 : 1)

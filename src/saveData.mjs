@@ -11,7 +11,6 @@ import sep from 'wsemi/src/sep.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import isday from 'wsemi/src/isday.mjs'
-import iseobj from 'wsemi/src/iseobj.mjs'
 import isp0int from 'wsemi/src/isp0int.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
@@ -24,6 +23,7 @@ import { getIntervals, getIntervalPlan } from './intervals.mjs'
 import { getFetchOpts } from './requestKlines.mjs'
 import { getGapOpts, gridOpens, fpGapsOf, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
 import { checkPathName, readKlineFdData } from './checkPaths.mjs'
+import { checkNetOpt } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -58,11 +58,11 @@ ot.extend(timezone)
  * @param {String} endpoint - 資料 API 端點（例如幣安的 K 線 API）
  * @param {String} symbol - 幣種交易對，例如 'BTCUSDT'
  * @param {String} interval - K 線週期鍵（如 '1m', '1hr', '4hr', '1day' 等，全部週期鍵見上），亦為存檔子資料夾名
- * @param {Object} [opt={}] - 可選設定參數
+ * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be an object')
  * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始時間（ISO 格式）
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 downloadData；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)
  * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋錯(同saveFunding)
- * @param {Object} [opt.proxy] - axios proxy 設定（如 { protocol, host, port }）
+ * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(先於任何連網、建夾、寫檔)；代理為行程層級之設定，見downloadData
  * @param {Boolean} [opt.useConvertToCsv] - 已停用：一律以 CSV 格式儲存（舊版給予false時會導致不儲存任何檔案）
  * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數，幣安於名目收棒後仍可能短暫回傳非定稿值（實測現貨約1秒、溢價指數可達15秒），擷取時刻須不早於末根名目收棒加此值才視為定稿
  * @param {Integer} [opt.timeBudget=0] - 每次呼叫處理舊分段之時間上限毫秒數，超過則剩餘舊分段留待下次呼叫，最新分段不受限，0代表不限
@@ -97,6 +97,9 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
     if (!isestr(symbol)) {
         throw new Error('invalid symbol')
     }
+
+    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網、建夾、寫檔)
+    opt = checkNetOpt(opt)
 
     //fdData, 儲存之根資料夾(含NUL即拋); 只讀一次, 檢查之值即其後使用之值
     let fdData = readKlineFdData(opt)
@@ -229,12 +232,6 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
 
     //timeStart
     let timeStart = `${dayStart}T00:00:00`
-
-    //proxy
-    let proxy = get(opt, 'proxy')
-    if (!iseobj(proxy)) {
-        proxy = {}
-    }
 
     //timeGrace, 名目收棒後之寬限(毫秒)
     let timeGrace = get(opt, 'timeGrace')
@@ -500,7 +497,6 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
             //cs, 含重試與逾時
             let d = await downloadDataDetail(endpoint, symbol, ts, te, dataInterval, {
                 timeZone,
-                proxy,
                 useConvertToCsv: true,
                 retryTimes: fo.retryTimes,
                 timeRetry: fo.timeRetry,

@@ -1,5 +1,46 @@
 import get from 'lodash-es/get.js'
+import isPlainObject from 'lodash-es/isPlainObject.js'
 import iseint from 'wsemi/src/iseint.mjs'
+
+
+//MSG_PROXY, opt.proxy給了時之固定訊息(不帶傳入之值)
+let MSG_PROXY = 'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'
+
+//checkOpt, opt本身(K線與資金費率之各函數共用): undefined與null視為未給, 其餘須為一般物件
+let checkOpt = (opt) => {
+    if (opt === undefined || opt === null) {
+        return {}
+    }
+    let b = false
+    try {
+        b = isPlainObject(opt)
+    }
+    catch (err) {
+        b = false //已撤銷之Proxy等
+    }
+    if (!b) {
+        throw new Error('invalid opt: must be an object')
+    }
+    return opt
+}
+
+//checkNetOpt, 會送出請求之函數(downloadData、saveData、syncData、downloadFunding、saveFunding、syncFunding)之opt: 先checkOpt, 再拒絕已移除之opt.proxy。
+//opt.proxy未給(undefined或null)照常; 給了(任何值, 含讀取拋錯)即拋: HTTP以執行環境之fetch送出, 代理為行程層級之設定(NODE_USE_ENV_PROXY=1或--use-env-proxy, 搭配HTTPS_PROXY、HTTP_PROXY), 忽略本鍵會使使用端誤以為已經由代理
+let checkNetOpt = (opt) => {
+    opt = checkOpt(opt)
+    let b = false
+    try {
+        let v = opt.proxy
+        b = v === undefined || v === null
+    }
+    catch (err) {
+        b = false //讀取拋錯
+    }
+    if (!b) {
+        throw new Error(MSG_PROXY)
+    }
+    return opt
+}
 
 
 //readIntOpt回傳之種類: 'unset'(undefined或null, 視為未給)、'invalid'(給了而無效)、'ok'(有效, value為轉換後之數值)
@@ -42,5 +83,5 @@ let readTimeSyncInterval = (rd) => {
 }
 
 
-export { readIntOpt, readTimeSyncInterval }
+export { checkOpt, checkNetOpt, readIntOpt, readTimeSyncInterval }
 export default readIntOpt

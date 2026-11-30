@@ -1,4 +1,3 @@
-import isPlainObject from 'lodash-es/isPlainObject.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
@@ -8,7 +7,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { FETCH_OPTS } from './requestKlines.mjs'
 import { getOffsets } from './intervals.mjs'
 import { checkStr, checkPathRoot } from './checkPaths.mjs'
-import { readTimeSyncInterval } from './opts.mjs'
+import { checkOpt, readTimeSyncInterval } from './opts.mjs'
 
 
 //資金費率各函數共用之欄位格式、參數檢測與選項讀取(內部使用); 失敗訊息依'invalid <名稱>: must <規則>'且不帶輸入值
@@ -49,25 +48,6 @@ let checkTime = (v, name) => {
         throw new Error(`invalid ${name}: must be a time string YYYY-MM-DDTHH:mm:ss from the year 0100`)
     }
 }
-
-//checkOpt, opt本身: undefined與null視為未給, 其餘須為一般物件
-let checkOpt = (opt) => {
-    if (opt === undefined || opt === null) {
-        return {}
-    }
-    let b = false
-    try {
-        b = isPlainObject(opt)
-    }
-    catch (err) {
-        b = false //已撤銷之Proxy等
-    }
-    if (!b) {
-        throw new Error('invalid opt: must be an object')
-    }
-    return opt
-}
-
 
 //以下三者為決定資料口徑或寫入目標之選項: undefined與null視為未給, 給了而無效即拋(改用預設會使資料靜默錯置、缺漏或寫到他處), 讀取拋錯亦為無效
 

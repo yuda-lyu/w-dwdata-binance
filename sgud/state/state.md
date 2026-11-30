@@ -29,9 +29,18 @@
 | 溢價指數(`premiumIndexKlines`之`BTCUSDT`、`marketKlines`之`pBTCUSDT`) | 既有函數即可取得(2026-11-30實測兩端點三段90根各欄逐位相同),未改程式,README已載 | — | 無(一次性實測) |
 | 組成儲存路徑之參數之單一判定(`name`、`type`、`folder`、`fdData`;K線與資金費率六個公開入口;`opt.fdData`給了而無效即拒) | 已完成,未發布 | W23 | `unit-checkPaths`(P1~P5)、`api-entrances`(N1~N4、N2b) |
 | 同步間隔之單一判定(`syncData`、`syncFunding`同寫法:十進位整數1~2147483647,其餘改用預設,`opt.debug`警告) | 已完成,未發布 | W11、W20 | `unit-checkPaths`(P6)、`api-entrances`(N5、N6) |
+| HTTP以Node內建`fetch`送出(移除`axios`依賴;查詢字串、標頭、帳密、轉址、回應解析、錯誤代碼) | 已完成,未發布 | W24 | `api-http`(H1~H8)、`api-requestKlines`;手動對拍`test/tools/parityHttp.mjs`、`parity.mjs --allow-client-headers` |
+| `opt`本身非一般物件即拒(K線函數與資金費率函數同一判定);`opt.proxy`給了即拒,代理改由執行環境(`NODE_USE_ENV_PROXY=1`) | 已完成,未發布 | W25 | `api-entrances`(N7~N9)、`api-http`(H9) |
+| console之請求網址經遮罩(`maskRequestUrl`:wsemi `maskDiagText`加本套件之查詢樣式,自組參數以外之查詢值與帳密遮為`***`) | 已完成,未發布 | W26 | `api-http`(H8、H10~H12) |
 
 ## 最近一次驗證
 
+- 2026-11-30(console之請求網址遮罩,W26;版本仍為1.0.81,未發布、`dist/`與`docs/`未重產):全套`npm test`255案綠(下一項之252案加`api-http` H10~H12;H8之轉址網址期望改為遮罩);`api-http`連跑20次、全套再跑4次、`npm pack`解開之目錄再跑一次皆綠;eslint(`--ext .mjs src test g-*.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD(136,027位元組,gzip 47,389)與`src`對同8組端點之`downloadData`、`saveData`之console逐列相同、不含秘密值.
+- 同輪對拍:`parity.mjs`全矩陣182案、2,366步、請求11,444次、檔44,237個、console 6,602列,對1.0.81之`src`(`--allow-client-headers`)與對本項前之`src`皆0處差異(工具另以`log`、`file`、`query`三種`--mutate`驗過皆判有差異);`parityHttp.mjs`83案對本項前之`src`只`endpoint-with-query`、`endpoint-query-and-hash`2案(端點查詢值改顯示`***`),對1.0.81之`src`7案(下一項之5案加此2案).
+- 同輪修前紅(新案對本項前之`src`):`api-http` H8、H10~H12紅,其餘綠;變異27項全數被殺.
+- 2026-11-30(HTTP改用內建`fetch`、移除`axios`、`opt`收嚴;版本仍為1.0.81,未發布、`dist/`與`docs/`未重產):全套`npm test`252案綠(1.0.81之240案——下一項所記239案以`--dry-run`逐檔實數為240——加`api-http` 9、`api-entrances` N7~N9 3;`api-requestKlines`K9與`unit-funding`U2之回應物件改用`Headers`),全套連跑5輪、`api-http`+`api-entrances`+`api-requestKlines`連跑20輪、於`npm pack`解開之目錄再跑一輪皆綠;eslint(`--ext .mjs src test g-*.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD可載入執行,不含`axios`(193,783位元組→135,737,gzip 67,470→47,108).
+- 同輪對拍(基準1.0.81):`parity.mjs --allow-client-headers`全矩陣182案、2,366步、請求11,444次、檔44,237個、console 6,602列,0處差異(對1.0.81之`src`與對版控中`dist`之墊片各一次);標頭差異只有HTTP用戶端預設值(`src`:`accept`、`accept-encoding`、`accept-language`、`sec-fetch-mode`、`user-agent`;`dist`:`accept`、`user-agent`);工具先以7項`--mutate`驗過皆判有差異.`parityHttp.mjs`異常案83案(含連線逾時、自簽憑證)對`src`只5案有差異(轉址上限20對21、無法解析之回應與保留埠之`code`、帶帳密之`url`訊息、`symbol`特殊字元之編碼).
+- 同輪修前紅(新案對1.0.81之`src`):`api-http` H1、H6~H9,`api-entrances` N7、N8,`api-requestKlines` K9紅,其餘(行為保持)綠;變異35項全數被殺.
 - 2026-11-30(Gitea #252,路徑參數收嚴、同步間隔、README中文化;版本仍為1.0.80,未發布、`dist/`與`docs/`未重產):全套`npm test`239案綠(前一項之227案加`unit-checkPaths` 6、`api-entrances` 6);兩新檔與`unit-gaps`、`unit-funding`於另一工作目錄之複本以`--parallel`連跑20次皆綠;eslint(`--ext .mjs src test g-fundingBTCUSDT.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD可載入並拒收不合格路徑參數.
 - 同輪K線行為對拍(基準為1.0.80之src,`test/tools/parity.mjs`全矩陣):182案、2,366步、請求11,444次、檔44,237個、console 6,602列,0處差異;工具先以7項`--mutate`驗過皆判有差異.另以一次性腳本比對:合格之`name`、`type`26值×2參數之請求、輸出樹、回傳0差異(植入差異52案皆判有差異);`syncData`之`timeSyncInterval` 47值只有1.0.80間隔超過2147483647之10值不同(改為60000).
 - 同輪變異34項(路徑判定、保留名、平台固定、各入口不走共用判定、只讀一次、同步間隔之上下限與接線)全數被殺.
@@ -60,7 +69,11 @@
 - 偏移之取樣為每7天一次(提案之作法),短於7天之偏移窗不會被偵測(真實時區未知有此情形).
 - `syncData`之`opt.interval`給了非字串時仍靜默改用`'1m'`(既有行為,依規格K3;`saveData`則視為無效而拋錯).
 - 有日光節約之時區之直接下載(如`3m`、`1hr`),回撥之一小時內時間標示會重複(既有限制,已寫入README).
-- `opt.proxy`於`downloadData`被註解而未生效(既有,不在本案).
+- HTTP改用內建`fetch`(W24):未以新用戶端連真實交易所核對(標頭之`User-Agent: node`、`Sec-Fetch-Mode: cors`與舊版不同;`www.binance.com`之`marketKlines`端點與`fapi`端點宜於發布前以`node test/tools/liveFunding.mjs`及`g-*.mjs`手動核對).
+- 1.0.81之`dist`(套件進入點)與1.0.81之`src`行為不同:`dist`打包`axios`之瀏覽器版,於Node走其`fetch`轉接器(`url`訊息恆空、取不到回應之`code`多為`ERR_NETWORK`、不自動用環境代理).本版以`src`之行為為準(`url`訊息印經遮罩之網址、`code`為具體代碼),故套件進入點之使用端見到此二項改變(README〈Breaking changes〉).
+- `url`訊息之遮罩(W26):路徑內之權杖(非鍵值對形式)不遮;端點自帶之非秘密查詢參數亦顯示為`***`(秘密鍵名無法列舉,未列名者一律遮);主機名稱以`token`、`secret`等結尾且帶埠號者,其後內容一併遮掉.
+- 直接匯入`src/`之使用端原靠`HTTP_PROXY`、`HTTPS_PROXY`自動經代理者,須設`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`,否則直接連線且不報錯.
+- 內建`fetch`之上限無法由`opt`調整:連線10秒、回應標頭與本體各約300秒(`timeRequest`大於300000時以300秒為準,實測304秒);轉址20次;拒絕連向少數保留埠.
 - 重試與缺根(相對1.0.61)之修改案:版本未改、未發布、`dist/`與`docs/`未重產.
 - 上市前之長期間(例:小週期且`dayStart`遠早於上市):紀錄檔為每資料夾一個(`_gaps.json`),每次執行讀一次、有變動才寫;標註前每輪重抓同現行(紀錄每輪更新而重寫整檔),標註後不再請求且紀錄無變動則不寫.`1m`自2017年全為上市前之最壞情形約8萬個分段、檔約27MB(上限64MiB),讀入與逐範圍檢查之成本隨分段數線性增加(每範圍約2個時區字串解析,約數十微秒;實測數字見`sgud/exp/experience.md`).
 - 紀錄檔之`interval`或`timeZone`與本次呼叫不符(直接下載者變更`timeZone`而未換`fdData`)時整檔視為無紀錄並於下次寫入時覆蓋(原有之累計丟失);同分段檔之限制,README已載.
