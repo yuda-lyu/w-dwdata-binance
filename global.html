@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#aggregateData">aggregateData</a></li><li><a href="global.html#applyAttempt">applyAttempt</a></li><li><a href="global.html#checkDataComplete">checkDataComplete</a></li><li><a href="global.html#classifyResult">classifyResult</a></li><li><a href="global.html#downloadData">downloadData</a></li><li><a href="global.html#downloadDataDetail">downloadDataDetail</a></li><li><a href="global.html#getFetchOpts">getFetchOpts</a></li><li><a href="global.html#getGapOpts">getGapOpts</a></li><li><a href="global.html#getIntervalPlan">getIntervalPlan</a></li><li><a href="global.html#getIntervals">getIntervals</a></li><li><a href="global.html#getOffsets">getOffsets</a></li><li><a href="global.html#gridOpens">gridOpens</a></li><li><a href="global.html#openGapStore">openGapStore</a></li><li><a href="global.html#parseGapFile">parseGapFile</a></li><li><a href="global.html#readGaps">readGaps</a></li><li><a href="global.html#readIntOpt">readIntOpt</a></li><li><a href="global.html#requestKlines">requestKlines</a></li><li><a href="global.html#saveData">saveData</a></li><li><a href="global.html#syncData">syncData</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#aggregateData">aggregateData</a></li><li><a href="global.html#aggregateFunding">aggregateFunding</a></li><li><a href="global.html#applyAttempt">applyAttempt</a></li><li><a href="global.html#checkDataComplete">checkDataComplete</a></li><li><a href="global.html#classifyResult">classifyResult</a></li><li><a href="global.html#downloadData">downloadData</a></li><li><a href="global.html#downloadDataDetail">downloadDataDetail</a></li><li><a href="global.html#downloadFunding">downloadFunding</a></li><li><a href="global.html#downloadFundingDetail">downloadFundingDetail</a></li><li><a href="global.html#fetchFundingRows">fetchFundingRows</a></li><li><a href="global.html#formatFundingLine">formatFundingLine</a></li><li><a href="global.html#getFetchOpts">getFetchOpts</a></li><li><a href="global.html#getGapOpts">getGapOpts</a></li><li><a href="global.html#getIntervalPlan">getIntervalPlan</a></li><li><a href="global.html#getIntervals">getIntervals</a></li><li><a href="global.html#getOffsets">getOffsets</a></li><li><a href="global.html#gridOpens">gridOpens</a></li><li><a href="global.html#isFundingData">isFundingData</a></li><li><a href="global.html#isFundingRow">isFundingRow</a></li><li><a href="global.html#isKlineData">isKlineData</a></li><li><a href="global.html#openGapStore">openGapStore</a></li><li><a href="global.html#paceRequest">paceRequest</a></li><li><a href="global.html#parseFundingFile">parseFundingFile</a></li><li><a href="global.html#parseGapFile">parseGapFile</a></li><li><a href="global.html#readFunding">readFunding</a></li><li><a href="global.html#readGaps">readGaps</a></li><li><a href="global.html#readIntOpt">readIntOpt</a></li><li><a href="global.html#readRunOpts">readRunOpts</a></li><li><a href="global.html#readTimeSyncInterval">readTimeSyncInterval</a></li><li><a href="global.html#requestKlines">requestKlines</a></li><li><a href="global.html#requestRows">requestRows</a></li><li><a href="global.html#saveData">saveData</a></li><li><a href="global.html#saveFunding">saveFunding</a></li><li><a href="global.html#syncData">syncData</a></li><li><a href="global.html#syncFunding">syncFunding</a></li><li><a href="global.html#toFundingRecord">toFundingRecord</a></li></ul>
     
 </nav>
 
@@ -654,6 +654,412 @@
 
     
 
+    <h4 class="name" id="aggregateFunding"><span class="type-signature"></span>aggregateFunding<span class="signature">(records, interval, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Array}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>依週期彙整資金費率：某根之資金費率 = 結算時刻落在該根[開始, 結束)內之各筆之和與筆數(含特別資金費率；只要一般者請先依rateType篩選)，各根之界線與同一組 interval、opt 之 saveData 之K線相同(見getIntervalPlan)：直接下載者以交易所之UTC格線起訖(1week開於週一UTC 00:00)，合併者以opt.timeZone(固定偏移)之界線起訖。
+只輸出有結算之根(無結算之根之和為0、筆數為0，不列出)；和為十進位精確加總(以各筆之rateText，不經浮點)。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="aggregateFunding.mjs.html">aggregateFunding.mjs</a>, <a href="aggregateFunding.mjs.html#line52">line 52</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-examples">Example</h5>
+    
+    <pre class="prettyprint"><code>import aggregateFunding from './src/aggregateFunding.mjs'let rs = readFunding('./data', 'BTC', 'funding', { timeZone: 'UTC' }) //BTCUSDT 之資金費率(2020-01-01 UTC 之3筆為 -0.00012359、-0.00012383、-0.00009664)let bars = aggregateFunding(rs, '1day', { timeZone: 'UTC' })// => [{ time: '2020-01-01T00:00:00', timeMs: 1577836800000, sum: -0.00034406, sumText: '-0.00034406', count: 3 }, ...]</code></pre>
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>records</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Array</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資金費率之各筆(downloadFunding或readFunding之回傳；順序不拘)，各筆須含 timeMs(安全整數之毫秒，數字字串亦可)與 rateText(十進位數字字串)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>interval</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>週期鍵(見getIntervals)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>設定參數(一般物件；undefined與null視為未給)，同saveData之 timeZone、aggregateFrom、dayStart(決定各根之界線)；皆決定資料口徑，給了而無效即拋</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'Asia/Taipei'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>時區(各根之時間字串；合併者之界線)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>aggregateFrom</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'auto'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>取得方式(見getIntervalPlan)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>dayStart</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'2020-01-01'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>抓取起始日(供檢查期間內之偏移)</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳各根之陣列(依時刻遞增) [{ time, timeMs, sum, sumText, count }]，time為該根之開始時間字串(依timeZone，同K線分段檔之第一欄)，timeMs為開始毫秒，sum為和之數值，sumText為和之十進位字串(小數位數取各筆之最大者)，count為筆數；opt、週期鍵、aggregateFrom、timeZone、dayStart、records無效時拋錯，訊息依'invalid &lt;名稱&gt;: must &lt;規則&gt;'且不帶輸入值</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Array</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="applyAttempt"><span class="type-signature"></span>applyAttempt<span class="signature">(bars, a, go)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
 
     
@@ -672,7 +1078,7 @@ have內之根清除紀錄(取得數據即清零，含已標註者)；expected內
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line508">line 508</a>
+        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line509">line 509</a>
     </li></ul></dd>
     
 
@@ -1319,7 +1725,7 @@ console.log(checkDataComplete(c, { dataNum: 48, dataSec: 14400, mtimeMs: tClose 
 
     
 
-    <h4 class="name" id="classifyResult"><span class="type-signature"></span>classifyResult<span class="signature">(rr)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+    <h4 class="name" id="classifyResult"><span class="type-signature"></span>classifyResult<span class="signature">(rr, isData<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
 
@@ -1330,13 +1736,13 @@ console.log(checkDataComplete(c, { dataNum: 48, dataSec: 14400, mtimeMs: tClose 
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>將一次請求之結果分類。
-kind：'ok'(HTTP 2xx且回應為陣列、各列皆為陣列，含空陣列)、'invalidResponse'(HTTP 2xx而回應非陣列，例如代理或防火牆之HTML頁面)、'rateLimited'(429)、'banned'(418)、'blocked'(403)、'badRequest'(400，交易對、週期或參數有誤)、'httpError'(其餘之HTTP狀態)、'timeout'(逾時)、'network'(連線錯誤等無回應)。</p></li></ul></dd>
+kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回應為陣列、各列皆為陣列，含空陣列)、'invalidResponse'(HTTP 2xx而回應不合格，例如代理或防火牆之HTML頁面)、'rateLimited'(429)、'banned'(418)、'blocked'(403)、'badRequest'(400，交易對、週期或參數有誤)、'httpError'(其餘之HTTP狀態)、'timeout'(逾時)、'network'(連線錯誤等無回應)。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="requestKlines.mjs.html">requestKlines.mjs</a>, <a href="requestKlines.mjs.html#line83">line 83</a>
+        <a href="requestKlines.mjs.html">requestKlines.mjs</a>, <a href="requestKlines.mjs.html#line93">line 93</a>
     </li></ul></dd>
     
 
@@ -1396,7 +1802,11 @@ kind：'ok'(HTTP 2xx且回應為陣列、各列皆為陣列，含空陣列)、'i
         <th>Type</th>
 
         
+        <th>Attributes</th>
+        
 
+        
+        <th>Default</th>
         
 
         <th class="last">Description</th>
@@ -1422,10 +1832,62 @@ kind：'ok'(HTTP 2xx且回應為陣列、各列皆為陣列，含空陣列)、'i
             </td>
 
             
+                <td class="attributes">
+                
 
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
             
 
             <td class="description last"><p>requestOnce之回傳</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>isData</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>isKlineData</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>判定2xx回應之內容是否合格之函數(data) =&gt; Boolean，未給時為K線之形狀(isKlineData)；資金費率等物件之陣列之端點另給其判定函數</p></td>
         </tr>
 
     
@@ -2591,6 +3053,1666 @@ kind：'ok'(HTTP 2xx且回應為陣列、各列皆為陣列，含空陣列)、'i
 
     
 
+    <h4 class="name" id="downloadFunding"><span class="type-signature type-signature-async">(async) </span>downloadFunding<span class="signature">(endpoint, symbol, timeStart, timeEnd, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>下載指定時間區間內之永續合約資金費率歷史(例如幣安'https://fapi.binance.com/fapi/v1/fundingRate')，回傳各筆。
+結算之間隔不固定(多數標的每8小時，部分標的或時段為4小時或1小時)、結算時刻常晚於整點(一般者數毫秒，股票類標的之特別資金費率常晚約1秒)，且同一時刻附近可有一般(Regular)與特別(Special)各一筆，故不當成K線、不以筆數判定完整：超過單頁上限(opt.limit，預設1000)者自動分頁取完，某頁不足上限即為取完(見fetchFundingRows)。
+時間字串依opt.timeZone解析：timeStart為起點(含)，timeEnd含該秒(至.999毫秒)；交易所把startTime為0當成未給，故起點以至少1毫秒送出。
+重試、逾時、回應之分類與停止同downloadData(預設重試3次，間隔1、3、9秒；418不重試；429之Retry-After超過opt.timeRetryMax或用盡重試、403用盡重試即不再送出後續之頁)；HTTP 2xx而回應不合格(非陣列，或各筆之欄位、順序、範圍不合)者重試。
+頻率：行程內之資金費率請求(含重試與同時進行之各次呼叫)排隊逐一送出，每次送出與前一次請求結束至少相隔opt.timeRequestGap毫秒(預設3500)；交易所之限額於limit大於200時為每IP每5分鐘100次，limit不大於200時為每IP每5分鐘500次(與fundingInfo共用)。同一IP之多個行程須自行錯開。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadFunding.mjs.html">downloadFunding.mjs</a>, <a href="downloadFunding.mjs.html#line231">line 231</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-examples">Example</h5>
+    
+    <pre class="prettyprint"><code>import WDwdataBinace from './src/WDwdataBinace.mjs'let wdd = WDwdataBinace()let rs = await wdd.downloadFunding('https://fapi.binance.com/fapi/v1/fundingRate', 'BTCUSDT', '2020-01-01T00:00:00', '2020-01-03T23:59:59', { timeZone: 'UTC' })console.log(rs.length, rs[0])// => 9 { time: '2020-01-01T00:00:00', timeMs: 1577836800000, rate: -0.00012359, rateText: '-0.00012359', markPrice: null, rateType: 'Regular' }</code></pre>
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>endpoint</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>symbol</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>交易對，例如 'BTCUSDT'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeStart</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，年份0100以後)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeEnd</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>結束時間，格式同timeStart(含該秒)，不得早於timeStart</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>可選參數設定(一般物件；undefined與null視為未給)</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'Asia/Taipei'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>時間字串之時區(IANA時區名或執行環境支援之固定偏移)；決定資料口徑，給了而無效即拒絕</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>limit</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>1000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>每頁筆數(2~1000)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRequestGap</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3500</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>相鄰兩次請求至少相隔之毫秒數(非負整數，上限2147483647；0為不節制)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>retryTimes</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>請求失敗後之重試次數(非負整數)，0代表不重試</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRetry</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>1000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>第i次重試前等待timeRetry*3^(i-1)毫秒，每次等待不超過timeRetryMax</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRetryMax</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>60000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>每次等待之上限毫秒數，429之Retry-After超過此值時不再重試並停止</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRequest</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>30000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>單一請求之逾時毫秒數</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>useShowLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>是否顯示各頁與重試之log</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>執行參數因無效而改用預設時是否輸出警告</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>警告之出口(未給用console.warn)
+limit、timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLog為執行參數：undefined與null視為未給(用預設)，給了而無效改用預設，不拋錯；整數類接受數字字串並轉為數值。</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳Promise，resolve回傳各筆之陣列(依時刻不遞減；區間內無資料時為空陣列)，各筆為 { time, timeMs, rate, rateText, markPrice, rateType }(見toFundingRecord)；任一頁重試後仍失敗時為undefined(不回傳不完整之結果)；endpoint、symbol、timeStart、timeEnd、opt、opt.timeZone無效時於任何連網前reject，訊息依'invalid &lt;名稱&gt;: must &lt;規則&gt;'且不帶輸入值</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="downloadFundingDetail"><span class="type-signature type-signature-async">(async) </span>downloadFundingDetail<span class="signature">(endpoint, symbol, timeStart, timeEnd, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>同downloadFunding，另回傳分頁之結果(內部使用)。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadFunding.mjs.html">downloadFunding.mjs</a>, <a href="downloadFunding.mjs.html#line273">line 273</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>endpoint</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>同downloadFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>symbol</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>同downloadFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeStart</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>同downloadFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeEnd</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>同downloadFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>同downloadFunding</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>resolve回傳 { result, complete, pages, attempts, startTime, endTime, fail }，result同downloadFunding之回傳，其餘見fetchFundingRows</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="fetchFundingRows"><span class="type-signature type-signature-async">(async) </span>fetchFundingRows<span class="signature">(endpoint, symbol, startMs, endMs, fo, fu, hooks<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>分頁取得[startMs, endMs]內之資金費率(內部使用，供downloadFunding與saveFunding)。
+起點小於1者以1送出(交易所把startTime為0當成未給而回最近之筆)。每頁送 { symbol, startTime, endTime, limit }；交易所之startTime含端點，下一頁之startTime為該頁末筆之fundingTime(同一時刻之其餘筆不遺漏)，已取得之筆(同時刻同費率種類)略過；整頁皆已取得時(整頁為同一時刻之各費率種類)改自末筆時刻加1。某頁之筆數不足limit即為取完。
+每次請求(含重試)依fu.timeRequestGap節制(見paceRequest)；各頁沿用requestRows之重試、逾時、分類與停止(418、429超過上限或用盡重試、403用盡重試)；任一頁失敗即停止，已取得之各頁(自起點起連續無缺)仍回傳。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadFunding.mjs.html">downloadFunding.mjs</a>, <a href="downloadFunding.mjs.html#line127">line 127</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>endpoint</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資金費率端點</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>symbol</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>交易對</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>startMs</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>起點毫秒(含)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>endMs</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>終點毫秒(含)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fo</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>重試與逾時 { retryTimes, timeRetry, timeRetryMax, timeRequest }</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fu</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>{ limit, timeRequestGap }</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>hooks</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>見requestRows</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>resolve回傳 { rows, complete, pages, attempts, startTime, endTime, fail }，rows為交易所之原始各筆(依時刻不遞減、不重複)，complete為是否取完，fail於未取完時為 { kind, httpStatus, code, attempts, startTime, page }(page為失敗之頁序，自1起)，否則為null</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="formatFundingLine"><span class="type-signature"></span>formatFundingLine<span class="signature">(v, timeZone)</span><span class="type-signature"> &rarr; {String}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>交易所之一筆轉為月檔之一列(內部使用)：'時間字串, 毫秒, 費率, 標記價格, 費率種類'(以', '分隔，同K線分段檔)；費率與標記價格為交易所之原字串(不經浮點)，標記價格為空字串或未給、費率種類未給者為空欄。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="saveFunding.mjs.html">saveFunding.mjs</a>, <a href="saveFunding.mjs.html#line51">line 51</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>v</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>交易所之一筆(已經isFundingRow檢查)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>時間字串之時區</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳一列</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">String</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="getFetchOpts"><span class="type-signature"></span>getFetchOpts<span class="signature">(opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
@@ -3015,7 +5137,7 @@ kind：'ok'(HTTP 2xx且回應為陣列、各列皆為陣列，含空陣列)、'i
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line33">line 33</a>
+        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line34">line 34</a>
     </li></ul></dd>
     
 
@@ -4053,7 +6175,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line57">line 57</a>
+        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line58">line 58</a>
     </li></ul></dd>
     
 
@@ -4243,6 +6365,504 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
     
 
+    <h4 class="name" id="isFundingData"><span class="type-signature"></span>isFundingData<span class="signature">(data, params)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>資金費率端點之2xx回應是否合格：陣列(含空陣列)、筆數不超過params.limit、各筆合格(isFundingRow)、fundingTime不遞減且皆在[params.startTime, params.endTime]內，同一fundingTime之各筆之rateType須相異(一般與特別之資金費率可同時刻)。不合格者分類為'invalidResponse'而重試。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadFunding.mjs.html">downloadFunding.mjs</a>, <a href="downloadFunding.mjs.html#line49">line 49</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>data</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>回應之內容</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>params</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>該次請求之查詢參數 { startTime, endTime, limit }</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳是否合格</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Boolean</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="isFundingRow"><span class="type-signature"></span>isFundingRow<span class="signature">(v)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>資金費率之一筆是否合格：物件，fundingTime為非負之安全整數(毫秒)，fundingRate為十進位數字字串，markPrice未給、null、空字串或十進位數字字串(早期之筆為空字串)，rateType未給、null或英文字母之字串。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadFunding.mjs.html">downloadFunding.mjs</a>, <a href="downloadFunding.mjs.html#line20">line 20</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>v</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>一筆</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳是否合格</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Boolean</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="isKlineData"><span class="type-signature"></span>isKlineData<span class="signature">(data)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>K線端點之2xx回應是否合格：回應為陣列且各列皆為陣列(含空陣列)。classifyResult未給isData時之預設。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="requestKlines.mjs.html">requestKlines.mjs</a>, <a href="requestKlines.mjs.html#line83">line 83</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>data</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>回應之內容</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳是否合格</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Boolean</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="openGapStore"><span class="type-signature"></span>openGapStore<span class="signature">(fd, meta)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
@@ -4261,7 +6881,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line265">line 265</a>
+        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line266">line 266</a>
     </li></ul></dd>
     
 
@@ -4427,6 +7047,397 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
     
 
+    <h4 class="name" id="paceRequest"><span class="type-signature type-signature-async">(async) </span>paceRequest<span class="signature">(gap, request)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>依gap節制資金費率請求之送出(內部使用)：gap大於0時行程內之請求排隊逐一送出，每次送出與前一次請求結束至少相隔gap毫秒(經timers.sleep；時鐘倒退時至多等gap)；gap為0不排隊、不等待。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadFunding.mjs.html">downloadFunding.mjs</a>, <a href="downloadFunding.mjs.html#line94">line 94</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>gap</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>相隔毫秒數</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>request</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>送出一次請求之函數</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳request之結果</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="parseFundingFile"><span class="type-signature"></span>parseFundingFile<span class="signature">(fp, tag, timeZone)</span><span class="type-signature"> &rarr; {Object|null}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取並檢查一個月檔(內部使用)。合格之條件：檔名為該月1日00:00之tag、不超過8MiB、至少一列；每列5欄(時間字串、毫秒、費率、標記價格、費率種類；可為CRLF換行，可有檔尾換行)，毫秒為整數、費率為十進位數字字串、標記價格為空或十進位數字字串、費率種類為空或英文字母；毫秒不遞減(同一毫秒之各列費率種類須相異)且皆在該月(依timeZone)之內；首末兩列之時間字串與其毫秒依timeZone相符(變更timeZone者不合格)。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="saveFunding.mjs.html">saveFunding.mjs</a>, <a href="saveFunding.mjs.html#line66">line 66</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fp</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>月檔路徑</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>tag</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>月之tag(檔名去副檔名)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>時區</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>合格時回傳 { tag, lines, rows }，lines為各列(去CR)，rows為各列之 { time, timeMs, rateText, markText, rateType }；不合格或不存在時回傳null</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+|
+
+<span class="param-type">null</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="parseGapFile"><span class="type-signature"></span>parseGapFile<span class="signature">(fp, expect<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object|null}</span></h4>
 
     
@@ -4445,7 +7456,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line153">line 153</a>
+        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line154">line 154</a>
     </li></ul></dd>
     
 
@@ -4646,6 +7657,368 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
     
 
+    <h4 class="name" id="readFunding"><span class="type-signature"></span>readFunding<span class="signature">(fdData, name, type, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Array}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取已存之資金費率(saveFunding之資料夾'<fdData>/<name>/<type>/fundingRate/'之各月檔)，不連網、不寫檔。
+逐檔檢查(見parseFundingFile；各列須在其月之內，故跨檔亦不遞減)；任一月檔不合格即拋錯(訊息含檔名；處置：刪除該檔及其後之全部月檔，再以saveFunding續抓)。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="saveFunding.mjs.html">saveFunding.mjs</a>, <a href="saveFunding.mjs.html#line338">line 338</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-examples">Example</h5>
+    
+    <pre class="prettyprint"><code>import { readFunding } from './src/saveFunding.mjs'let rs = readFunding('./data', 'BTC', 'funding')// => [{ time: '2020-01-01T08:00:00', timeMs: 1577836800000, rate: -0.00012359, rateText: '-0.00012359', markPrice: null, rateType: 'Regular' }, ...]</code></pre>
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fdData</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>儲存的根資料夾路徑(同saveFunding之opt.fdData)；非空字串且不含NUL</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>name</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資料名稱分類；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>type</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資料類型分類；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>可選設定參數(一般物件；undefined與null視為未給)</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'Asia/Taipei'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>存檔時所用之時區(同saveFunding)；給了而無效即拋</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳各筆之陣列(依時刻不遞減)，各筆為 { time, timeMs, rate, rateText, markPrice, rateType }(同downloadFunding)；資料夾不存在時為空陣列；fdData、name、type、opt、timeZone無效時拋錯</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Array</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="readGaps"><span class="type-signature"></span>readGaps<span class="signature">(fdData, name, type, folder)</span><span class="type-signature"> &rarr; {Array}</span></h4>
 
     
@@ -4663,7 +8036,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line590">line 590</a>
+        <a href="gaps.mjs.html">gaps.mjs</a>, <a href="gaps.mjs.html#line591">line 591</a>
     </li></ul></dd>
     
 
@@ -4757,7 +8130,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
             
 
-            <td class="description last"><p>儲存的根資料夾路徑(同saveData之opt.fdData)</p></td>
+            <td class="description last"><p>儲存的根資料夾路徑(同saveData之opt.fdData)；非空字串且不含NUL</p></td>
         </tr>
 
     
@@ -4781,7 +8154,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
             
 
-            <td class="description last"><p>資料名稱分類</p></td>
+            <td class="description last"><p>資料名稱分類；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
         </tr>
 
     
@@ -4805,7 +8178,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
             
 
-            <td class="description last"><p>資料類型分類</p></td>
+            <td class="description last"><p>資料類型分類；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
         </tr>
 
     
@@ -4829,7 +8202,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
             
 
-            <td class="description last"><p>資料夾名(週期鍵或baseKey)</p></td>
+            <td class="description last"><p>資料夾名(週期鍵或baseKey)；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
         </tr>
 
     
@@ -5088,6 +8461,346 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
     
 
+    <h4 class="name" id="readRunOpts"><span class="type-signature"></span>readRunOpts<span class="signature">(fn, opt)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取資金費率函數之執行參數(內部使用)：undefined與null視為未給，給了而無效改用預設、不拋錯(opt.debug為true時另輸出警告，出口為opt.funLog或console.warn，警告不含傳入之值)；整數類接受數字字串並轉為數值。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="fundingCommon.mjs.html">fundingCommon.mjs</a>, <a href="fundingCommon.mjs.html#line145">line 145</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fn</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>函數名(用於警告)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>設定參數(一般物件)</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳物件 { fo, fu, useShowLog, timeSyncInterval }，fo為{ retryTimes, timeRetry, timeRetryMax, timeRequest }，fu為{ limit, timeRequestGap }，timeSyncInterval僅fn為'syncFunding'時讀取(否則undefined)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="readTimeSyncInterval"><span class="type-signature"></span>readTimeSyncInterval<span class="signature">(rd)</span><span class="type-signature"> &rarr; {Number}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取定時同步任務之opt.timeSyncInterval(內部使用；syncData與syncFunding之單一判定)：須為1~2147483647之整數(超過者setInterval會改以1毫秒觸發)，數字或以wsemi之iseint認可之十進位數字字串('0x10'、'1000.0000000000000001'等寫法無效)，字串轉為數值；undefined與null視為未給(用預設60000)，給了而無效改用預設、不拋錯(opt.debug為true時警告，不含傳入之值)。每次呼叫只讀一次。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line31">line 31</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>rd</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>wsemi之getOptReader所回傳之讀取函數(其tag為'w-dwdata-binance &lt;函數名&gt;')</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳毫秒數</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Number</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="requestKlines"><span class="type-signature type-signature-async">(async) </span>requestKlines<span class="signature">(endpoint, params, fo, ctx<span class="signature-attributes">opt</span>, hooks<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
 
     
@@ -5098,16 +8811,13 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>以重試取得一段K線之回應(內部使用)。
-第i次重試前等待timeRetry*3^(i-1)毫秒(不超過timeRetryMax)；429附Retry-After者改等其值，超過timeRetryMax則不再重試。
-418(IP封鎖)、429而不再重試(超過上限或用盡重試)、或403(防火牆封鎖)用盡重試時於ctx.halted標記，令呼叫端停止送出本次執行之後續請求(續送會延長封鎖)。
-2xx回應之後等待100毫秒(同既有之頻率節制)；ctx.reachable於取得任何2xx陣列回應時設為true(同一K線端點於本次執行有正常回答，供呼叫端判定錯誤回應是否算有效觀察)。</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>以重試取得一段K線之回應(內部使用)：requestRows配K線之形狀(回應為陣列且各列皆為陣列；2xx回應之後等待100毫秒)。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="requestKlines.mjs.html">requestKlines.mjs</a>, <a href="requestKlines.mjs.html#line136">line 136</a>
+        <a href="requestKlines.mjs.html">requestKlines.mjs</a>, <a href="requestKlines.mjs.html#line236">line 236</a>
     </li></ul></dd>
     
 
@@ -5417,6 +9127,375 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
     
 
+    <h4 class="name" id="requestRows"><span class="type-signature type-signature-async">(async) </span>requestRows<span class="signature">(endpoint, params, fo, ctx<span class="signature-attributes">opt</span>, hooks<span class="signature-attributes">opt</span>, shape<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>以重試取得一次請求之合格回應(內部使用；K線端點經requestKlines，資金費率端點另給形狀)。
+第i次重試前等待timeRetry*3^(i-1)毫秒(不超過timeRetryMax)；429附Retry-After者改等其值，超過timeRetryMax則不再重試。
+418(IP封鎖)、429而不再重試(超過上限或用盡重試)、或403(防火牆封鎖)用盡重試時於ctx.halted標記，令呼叫端停止送出本次執行之後續請求(續送會延長封鎖)。
+2xx回應之後呼叫shape.afterOk(K線為等待100毫秒，同既有之頻率節制；未給則不等)；ctx.reachable於取得任何合格之2xx回應時設為true(同一端點於本次執行有正常回答，供呼叫端判定錯誤回應是否算有效觀察)。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="requestKlines.mjs.html">requestKlines.mjs</a>, <a href="requestKlines.mjs.html#line154">line 154</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>endpoint</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>端點</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>params</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>查詢參數</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fo</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>getFetchOpts之回傳</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>ctx</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>本次執行之狀態 { reachable, halted, haltKind }</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>hooks</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>{ onAttempt(response, c), log(msg) }，onAttempt於每次請求後呼叫</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>shape</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>KLINE_SHAPE</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>端點之形狀 { isData(data, params), afterOk(), send(request) }：isData判定2xx回應之內容是否合格(不合格為'invalidResponse'而重試)；afterOk於每次2xx回應後呼叫並等待其完成(null則不呼叫)；send選填，給了則每次請求(含重試)皆經send(request)送出(request為送出一次請求之函數)，供端點節制送出之頻率，未給則直接送出</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>resolve回傳 { kind, httpStatus, code, attempts, response, data }，kind見classifyResult，data於kind為'ok'時為回應之內容，否則為null</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="saveData"><span class="type-signature type-signature-async">(async) </span>saveData<span class="signature">(name, type, endpoint, symbol, interval, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
 
     
@@ -5439,6 +9518,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 基底由週期鍵、timeZone與aggregateFrom決定，與端點無關；價格與溢價指數請以相同之aggregateFrom呼叫(或明給同一個基底週期鍵)，並可比對兩者回傳之aggregate.key是否相同以確認用了同一基底與界線。交易所於少數維護日各週期之資料不一致(實測溢價指數由8hr與由4hr合併之台北日線，2020至2026年約10日不等，多為筆數欄；價格無此現象)，故不同基底之合併結果可能不同，需與既有資料可比者請明給基底週期鍵。
 須合併時timeZone須於資料期間(dayStart至現在後1年)內為固定偏移，有日光節約時間或偏移變動者拋錯(請改給固定偏移，如'Etc/GMT+5'，或執行環境之Intl支援時之'-05:00')，各根之時長恆為該週期之秒數，不提供23或25小時之日；'auto'而目標之原生格線於期間內之各偏移下皆對齊者(例如有日光節約之時區之3m、1hr)為直接下載，不要求固定偏移(直接下載時，日光節約回撥之一小時內時間標示會重複，且切換日之分段沿用既有之限制)。絕對值小於30分之非零偏移不支援(時間函式庫無法正確處理)。
 週期鍵、opt.aggregateFrom(給了而無效)、opt.timeZone無效時拋錯，拋錯先於任何連網、建夾、寫檔，訊息依'invalid &lt;名稱&gt;: must be &lt;種類&gt;'且不帶輸入值。
+name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與&lt;&gt;:&quot;|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者；各平台同一判定)；opt.fdData(根資料夾)給了而無效(非字串、空字串、含NUL、讀取拋錯；undefined與null視為未給)亦同。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid &lt;名稱&gt;: must &lt;規則&gt;'且不帶輸入值。
 合併之規則：開=首根之開、高=最高、低=最低、收=末根之收，量、成交額、筆數、主動買入量與額=加總(十進位精確加總，小數位數取各根之最大者)，開始時間=首根之開始時間，結束時間=末根之結束時間。某目標根之基底各根不齊(交易所缺漏)、未收棒或擷取於收棒前者不輸出，記入回傳之aggregate.missing。合併之分段以分段檔之修改時間判定是否重算(見aggregateData)，刪除合併分段檔即可強制重算。
 直接下載時，分段起點不在各根之對齊格點上者(例如aggregateFrom為'none'時台北之段起點為UTC 16:00，12hr與1day之格點不在此)，每段仍為該段應有筆數，段末根之收棒晚於段終點，完整與否以末根之名目收棒判定；最新分段於其首根開盤前回應為空，此時不寫檔且timeLast與timeKeep為undefined，仍在形成之根屬前一段，由前一段之不完整判定重抓更新。
 抓與用分開：本函數只負責抓、重試與標註，遇缺數據時怎麼用由使用端決定。每段之請求失敗時重試(見downloadData；預設3次，間隔1、3、9秒，逾時opt.timeRequest)；418(IP封鎖)、429之Retry-After超過opt.timeRetryMax或用盡重試、403(防火牆封鎖)用盡重試、或連續opt.netFailTimes(預設3)段皆為連線層失敗(連線錯誤、逾時)時，本次執行停止送出後續請求(其餘分段列入failed，attempts為0)。
@@ -5450,7 +9530,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="saveData.mjs.html">saveData.mjs</a>, <a href="saveData.mjs.html#line32">line 32</a>
+        <a href="saveData.mjs.html">saveData.mjs</a>, <a href="saveData.mjs.html#line33">line 33</a>
     </li></ul></dd>
     
 
@@ -5555,7 +9635,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>資料名稱分類，例如幣種代號（如 BTC）</p></td>
+            <td class="description last"><p>資料名稱分類，例如幣種代號（如 BTC）；儲存路徑之一段(單一資料夾名，規則見上)</p></td>
         </tr>
 
     
@@ -5591,7 +9671,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>資料類型分類，例如 'spot', 'future' 等</p></td>
+            <td class="description last"><p>資料類型分類，例如 'spot', 'future' 等；儲存路徑之一段(單一資料夾名，規則見上)</p></td>
         </tr>
 
     
@@ -5882,7 +9962,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>儲存的根資料夾路徑</p></td>
+            <td class="description last"><p>儲存的根資料夾路徑；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋錯(同saveFunding)</p></td>
         </tr>
 
     
@@ -6540,6 +10620,843 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
     
 
+    <h4 class="name" id="saveFunding"><span class="type-signature type-signature-async">(async) </span>saveFunding<span class="signature">(name, type, endpoint, symbol, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>下載並儲存永續合約之資金費率歷史，可自上次已存之末筆續抓(重跑不重複、不遺漏)。
+存於'<fdData>/<name>/<type>/fundingRate/'資料夾，每月(依opt.timeZone之該月1日00:00起)一個檔'YYYYMM01000000.csv'，每列為'時間字串, 毫秒, 費率, 標記價格, 費率種類'(費率與標記價格為交易所之原字串；標記價格為空者空欄)。資料夾名'fundingRate'不是週期鍵，故與K線之各資料夾不共用(即使type相同)。
+續抓：由新到舊找第一個合格之月檔(見parseFundingFile)，自其末筆之時刻(含，同一時刻之其餘費率種類不遺漏)請求至現在(無合格之月檔時自opt.dayStart之00:00起)；取得之各筆依所屬之月併入，寫入前重讀該月檔、只加既有者所無之筆(依時刻與費率種類)，以寫暫存檔再改名之方式覆寫；無新筆之月不寫(不改修改時間)。
+完整性(取代K線之筆數與缺根判定；結算之間隔不固定且時刻常晚於整點，無法得知應有之筆數)：各頁之各筆時刻不遞減且在請求之起訖內(否則為不合格之回應而重試)、首頁自已存之末筆時刻起(與已存者銜接)、下一頁自前一頁末筆時刻起(頁與頁之間不遺漏)、某頁不足上限即為取完(complete為true)。任一頁失敗時，已取得之各頁(自起點起連續無缺)照存、complete為false並列於failed，下次自新的末筆續抓。寫檔失敗時不再寫其後之月(免得留下中間缺月)，下次自已寫成之末筆續抓。
+不合格之月檔：比合格之最新月檔新者視為不存在(自合格者之末筆重抓，有新筆即覆寫)；本次取完、取得至少一筆且該月整月在請求之起點之後而無任何筆者，刪除該檔(交易所該月無資料)。較舊者不檢查(readFunding讀取時檢查並拋錯)。手動重置：刪除資料夾(下次自dayStart重抓)，或刪除自某月起之全部月檔(下次自剩餘之末筆續抓)；只刪中間之月檔不會被補回。
+不使用K線之缺根紀錄('_gaps.json'、pending、nodata)：資金費率之「沒有」無法與「尚未結算」或「間隔改變」區分，故不標註、不寫紀錄檔。
+dayStart只決定首次之起點；變更timeZone時既有月檔之時間字串不符而皆不合格，取完時依新時區自dayStart重抓覆寫(早於dayStart之月檔不動；建議改用新的fdData)。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="saveFunding.mjs.html">saveFunding.mjs</a>, <a href="saveFunding.mjs.html#line195">line 195</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>name</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資料名稱分類，例如幣種代號(如 BTC)；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>type</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資料類型分類，例如 'funding'；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>endpoint</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>symbol</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>交易對，例如 'BTCUSDT'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>可選設定參數(一般物件；undefined與null視為未給)</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>dayStart</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'2020-01-01'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>首次抓取之起始日(依timeZone之00:00)；已有合格之月檔者自其末筆續抓。決定資料口徑，給了而無效即拒絕</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'Asia/Taipei'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>時間字串與月檔之分月所用之時區；決定資料口徑，給了而無效即拒絕</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fdData</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'./data'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>儲存的根資料夾路徑；決定寫入目標，給了而無效(非字串、空字串、含NUL)即拒絕</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>limit</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>1000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>每頁筆數(2~1000)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRequestGap</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3500</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>相鄰兩次請求至少相隔之毫秒數(見downloadFunding)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>retryTimes</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>請求失敗後之重試次數</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRetry</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>1000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>重試之間隔基數(毫秒)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRetryMax</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>60000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>每次等待之上限(毫秒)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRequest</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>30000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>單一請求之逾時(毫秒)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>useShowLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>是否顯示log</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>執行參數因無效而改用預設時是否輸出警告</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>警告之出口(未給用console.warn)
+limit、timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLog為執行參數，給了而無效改用預設(不拋)。</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>resolve回傳物件 { fd, timeFrom, timeLast, added, segments, complete }，fd為資料夾之絕對路徑，timeFrom為本次請求之起點(時間字串，含)，timeLast為已存之末筆之時間字串(無則undefined)，added為本次新增之筆數，segments為本次寫入之月檔 <a href="n%E7%82%BA%E8%A9%B2%E6%AA%94%E4%B9%8B%E7%B8%BD%E7%AD%86%E6%95%B8">{ tag, n, added }</a>，complete為本次是否取完且全部寫成；未取完時另含failed <a href="kind%E7%82%BArequestRows%E4%B9%8B%E5%88%86%E9%A1%9E%E6%88%96'saveError'">{ ts, te, kind, httpStatus, code, attempts, page }</a>；name、type、endpoint、symbol、opt、dayStart、timeZone、fdData無效時於任何連網、建夾、寫檔前reject</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="syncData"><span class="type-signature"></span>syncData<span class="signature">(name, type, endpoint, symbol, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object|function|function}</span></h4>
 
     
@@ -6552,13 +11469,14 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>建立一個定時同步資料的任務，定期呼叫 saveData 以抓取與儲存幣種 K 線資料。
 可啟動與停止，適合作為長時間後台資料同步機制。
-每輪呼叫 saveData 時以同步間隔之80%作為處理舊分段之時間上限(saveData之opt.timeBudget)，最新分段每輪必抓，長時間回補期間最新分段仍能持續更新。</p></li></ul></dd>
+每輪呼叫 saveData 時以同步間隔之80%作為處理舊分段之時間上限(saveData之opt.timeBudget)，最新分段每輪必抓，長時間回補期間最新分段仍能持續更新。
+建立時即檢查name、type(儲存路徑之一段，規則見saveData)與opt.fdData(給了而無效)，無效即拋(未啟動計時器)。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="syncData.mjs.html">syncData.mjs</a>, <a href="syncData.mjs.html#line22">line 22</a>
+        <a href="syncData.mjs.html">syncData.mjs</a>, <a href="syncData.mjs.html#line24">line 24</a>
     </li></ul></dd>
     
 
@@ -6663,7 +11581,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>資料名稱分類，例如幣種（如 BTC）</p></td>
+            <td class="description last"><p>資料名稱分類，例如幣種（如 BTC）；儲存路徑之一段(單一資料夾名，規則見saveData)</p></td>
         </tr>
 
     
@@ -6699,7 +11617,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>資料類型分類，例如 'spot', 'future' 等</p></td>
+            <td class="description last"><p>資料類型分類，例如 'spot', 'future' 等；儲存路徑之一段(單一資料夾名，規則見saveData)</p></td>
         </tr>
 
     
@@ -7034,7 +11952,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>資料儲存的根資料夾</p></td>
+            <td class="description last"><p>資料儲存的根資料夾；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋錯(同saveFunding)</p></td>
         </tr>
 
     
@@ -7190,7 +12108,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>同步間隔時間（毫秒），預設 1 分鐘</p></td>
+            <td class="description last"><p>同步間隔時間（毫秒，正整數，上限2147483647；數字字串須為十進位且轉換後無精度遺失，'0x10'、'1000.0000000000000001'等寫法無效），預設 1 分鐘；超過上限(計時器會改以1毫秒觸發)與其他無效值改用預設(判定同syncFunding)</p></td>
         </tr>
 
     
@@ -7231,6 +12149,84 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
             
 
             <td class="description last"><p>是否顯示同步執行與完成的 log</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>timeSyncInterval因無效而改用預設時是否輸出警告(不含傳入之值)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>警告之出口(未給用console.warn)</p></td>
         </tr>
 
     
@@ -7609,6 +12605,1059 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 
 
         
+            
+
+    
+
+    <h4 class="name" id="syncFunding"><span class="type-signature"></span>syncFunding<span class="signature">(name, type, endpoint, symbol, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>建立一個定時同步資金費率之任務，定期呼叫 saveFunding(自已存之末筆續抓)。可啟動與停止。
+建立時即檢查name、type、endpoint、symbol、opt、dayStart、timeZone、fdData，無效即拋(未啟動計時器)；執行參數(limit、timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLog、timeSyncInterval)給了而無效改用預設，透傳給saveFunding者為轉換後之數值。前一輪未結束時略過該次觸發。同一行程內多個同步任務之請求排隊逐一送出(見downloadFunding之頻率)。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="syncFunding.mjs.html">syncFunding.mjs</a>, <a href="syncFunding.mjs.html#line13">line 13</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>name</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資料名稱分類，例如幣種(如 BTC)；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>type</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資料類型分類，例如 'funding'；儲存路徑之一段(單一資料夾名，規則同saveData)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>endpoint</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>symbol</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>交易對(如 'BTCUSDT')</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>可選設定參數(一般物件；undefined與null視為未給)</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>dayStart</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'2020-01-01'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>首次抓取之起始日，透傳給saveFunding；給了而無效即拋</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'Asia/Taipei'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>時區，透傳給saveFunding；給了而無效即拋</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fdData</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>'./data'</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>資料儲存的根資料夾；給了而無效即拋</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeSyncInterval</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>60000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>同步間隔(毫秒，正整數，上限2147483647)，預設1分鐘</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>limit</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>1000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>每頁筆數，透傳給saveFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRequestGap</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3500</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>相鄰兩次請求至少相隔之毫秒數，透傳給saveFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>retryTimes</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>請求失敗後之重試次數，透傳給saveFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRetry</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>1000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>重試之間隔基數(毫秒)，透傳給saveFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRetryMax</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>60000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>每次等待之上限(毫秒)，透傳給saveFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeRequest</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>30000</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>單一請求之逾時(毫秒)，透傳給saveFunding</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>useShowLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>是否顯示同步執行與完成的log</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>執行參數因無效而改用預設時是否輸出警告</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>警告之出口(未給用console.warn)</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>返回一個控制物件 { run, stop }</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="toFundingRecord"><span class="type-signature"></span>toFundingRecord<span class="signature">(v, timeZone)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>交易所之一筆轉為回傳之一筆(內部使用)：{ time, timeMs, rate, rateText, markPrice, rateType }。</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadFunding.mjs.html">downloadFunding.mjs</a>, <a href="downloadFunding.mjs.html#line210">line 210</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>v</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>交易所之一筆(已經isFundingRow檢查)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>timeZone</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>時間字串之時區</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳物件，time為依timeZone之'YYYY-MM-DDTHH:mm:ss'(毫秒捨去；結算時刻常晚於整點，精確時刻見timeMs)，rate為費率數值，rateText為交易所之原字串(供精確之十進位運算)，markPrice為標記價格數值(交易所給空字串或未給時為null)，rateType為費率種類(未給時為null)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
     
 
     
@@ -7628,7 +13677,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 11:57:12 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 14:24:16 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
