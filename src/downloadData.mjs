@@ -8,7 +8,7 @@ import join from 'lodash-es/join.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import { getFetchOpts, requestKlines } from './requestKlines.mjs'
-import { checkNetOpt } from './opts.mjs'
+import { getNetReader } from './opts.mjs'
 import maskRequestUrl from './maskRequestUrl.mjs'
 
 
@@ -30,7 +30,7 @@ ot.extend(timezone)
  * @param {string} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'
  * @param {string} timeEnd - 結束時間，格式為 'YYYY-MM-DDTHH:mm:ss'
  * @param {string} interval - K 線資料間隔時間，例如 '1m', '5m', '1h' 等
- * @param {Object} [opt={}] - 可選參數設定(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be an object')
+ * @param {Object} [opt={}] - 可選參數設定(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be a readable object')
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(先於任何連網)。請求以執行環境內建之fetch送出，代理改為行程層級之設定：以環境變數NODE_USE_ENV_PROXY=1(Node 24)或啟動參數--use-env-proxy啟用，再以HTTPS_PROXY、HTTP_PROXY指定代理、NO_PROXY指定不經代理之主機；未啟用時不理會HTTPS_PROXY等變數
  * @param {boolean} [opt.useConvertToCsv=true] - 是否將結果轉換為 CSV 字串格式
@@ -125,8 +125,8 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
         throw new Error('invalid interval')
     }
 
-    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網)
-    opt = checkNetOpt(opt)
+    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網); 其餘之鍵仍以get讀取(undefined與null之opt亦可)
+    getNetReader('downloadData', opt)
 
     //fo, 重試與逾時之選項, 給了而無效改用預設(不拋)
     let fo = getFetchOpts(opt)

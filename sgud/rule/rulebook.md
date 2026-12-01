@@ -169,15 +169,15 @@
 ### W21 依週期彙整(`aggregateFunding`)
 
 - 某根之資金費率 = 結算時刻落在該根`[開始, 結束)`內之各筆(含特別資金費率)之和與筆數;界線同一組`interval`、`opt`之`saveData`之K線(`getIntervalPlan`;直接下載者UTC格線,`1week`加4天錨點;合併者`timeZone`固定偏移之界線,相位同`aggregateData`);`time`同K線分段檔第一欄.和以`rateText`十進位精確加總(`aggregateData`之`decSum`);只列有結算之根.
-- `records`逐筆檢測並取出轉換後之值(每欄只讀一次):`timeMs`安全整數(數字字串轉數值)、`rateText`十進位數字字串.
+- `records`逐筆檢測並取出轉換後之值(每欄只讀一次):各筆須為一般物件(wsemi`isPlainObj`;陣列、類別實例、`Map`、`Date`、已撤銷之Proxy拒`invalid records[i]: must be an object`,讀欄拋錯拒`must be a readable object`)、`timeMs`安全整數(數字字串轉數值)、`rateText`十進位數字字串.
 - 測試:`unit-funding` U8、U8b;`api-funding` F16(與`saveData`合併之日線逐根對照).
 
 ### W22 資金費率函數之參數檢測(依跨套件規格;`src/fundingCommon.mjs`)
 
 - 一般參數無效即拒(async者reject、sync者throw),先於任何連網、建夾、寫檔、啟動計時器:`endpoint`(http或https網址)、`symbol`(非空字串)、`timeStart`/`timeEnd`(`istime`且年份0100以後——dayjs把0000~0099年解為1900~1999)、`name`/`type`/`readFunding`之`fdData`(組成路徑之參數,依W23)、`interval`、`records`.
-- `opt`本身:`undefined`與`null`視為未給,其餘非一般物件(陣列、字串、Map、類別實例、已撤銷Proxy等)拒絕`invalid opt: must be an object`.
-- 決定資料口徑或寫入目標之opt(`timeZone`、`dayStart`、`aggregateFrom`、`fdData`):`undefined`與`null`用預設,給了而無效(含讀取拋錯)拒絕——改用預設會使資料靜默錯置、缺漏或寫到他處.
-- 執行參數(`limit`、`timeRequestGap`、`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`timeSyncInterval`、`useShowLog`):無效改用預設,經wsemi之`getOptReader`(`opt.debug`恰為`true`時警告,出口`opt.funLog`或`console.warn`,不含傳入之值);整數類接受數字字串.
+- `opt`本身:見W25(`getReader`;拒`invalid opt: must be a readable object`).各函數於入口取一個讀取函數`rd`(wsemi`getOptReader`:只讀一般物件之自有屬性,每鍵只取一次並快取),其後之選項皆經`rd`讀,不另以`opt[key]`或`get`讀.
+- 決定資料口徑或寫入目標之opt(`timeZone`、`dayStart`、`aggregateFrom`、`fdData`):`rd.strict`讀取,`undefined`與`null`用預設,給了而無效(含讀取拋錯)拒絕——改用預設會使資料靜默錯置、缺漏或寫到他處.`timeZone`之check為`isestr`(其餘由`getOffsets`)、`dayStart`為`isday`;`aggregateFrom`之值由`getIntervalPlan`判定(訊息列出全部週期鍵),`rd.strict`只取值並把讀取拋錯轉為`must be one of auto, none or an interval key`;`fdData`見W23.
+- 執行參數(`limit`、`timeRequestGap`、`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`timeSyncInterval`、`useShowLog`):無效改用預設,經`rd`(`opt.debug`恰為`true`時警告,含讀取拋錯者,出口`opt.funLog`或`console.warn`,不含傳入之值);整數類以`rd.int`讀(iseint判定、數字字串轉數值、`-0`為0;與自寫版之轉換於16萬案逐值相同).
 - 訊息`invalid <名稱>: must <規則>`,不帶輸入值;log與拒絕值不含網址(網址可能含帳密或權杖).
 - **與K線函數之差異(刻意;路徑參數(含`opt.fdData`,W23)、同步間隔(W11)、opt本身與`opt.proxy`(W25)兩者相同)**:K線之`endpoint`、`symbol`等必要參數訊息為舊格式(`invalid endpoint`);`timeZone`非字串、`dayStart`無效、`useShowLog`非布林於K線靜默改用預設.
 - 測試:`unit-funding` U3、U3b、U3c、U7b、U8b;`api-funding` F7、F7b、F13b、F13c、F14b.
@@ -185,12 +185,13 @@
 ### W23 組成儲存路徑之參數(單一判定,`src/checkPaths.mjs`)
 
 - 呼叫端所給而組進讀寫路徑之值,於入口判定,無效即拒(async者reject、sync者throw),先於任何連網、建夾、寫檔、啟動計時器;訊息`invalid <名稱>: must <規則>`,不帶傳入之值.K線與資金費率之各入口共用同一判定,新增之入口或組成路徑之參數一律經此,不另寫判定.
-- 路徑之一段(`checkPathName`):`name`、`type`(`saveData`、`syncData`、`saveFunding`、`syncFunding`、`readFunding`、`readGaps`)、`folder`(`readGaps`).依序:非空字串→不含NUL→wsemi`isFileName(v, { platform: 'win32', win32Strict: true })`(平台固定,各執行環境同一結果),即拒`/`、反斜線、`.`、`..`、控制字元、`<>:"|?*`(冒號含磁碟機代號,`'D:'`會使路徑離開根資料夾)、尾端點或空白、Windows保留裝置名(不分大小寫、含加副檔名者).含`..`段者必含分隔字元,故由分隔字元之判定涵蓋;`a..b`、`..a`合格.
-- 根資料夾(`checkPathRoot`,非空字串且不含NUL;可含分隔字元與`..`):`readFunding`、`readGaps`之`fdData`(必要參數),資金費率之`opt.fdData`(`readFdData`),K線之`opt.fdData`(`readKlineFdData`).兩個opt讀取函數同一處置(輸入檢測規格§11〈寫入或刪除目標之路徑opt比照〉):`undefined`與`null`視為未給而用`./data`;給了而無效(非字串、空字串、含NUL、讀取拋錯)即拒,不改用預設.
+- 判定與訊息只在wsemi`chkPath`(1.9.91起;`checkPathRoot`、`checkPathName`只把其回傳之說明字串轉為拋錯,不另寫判定).
+- 路徑之一段(`checkPathName`,`chkPath(v, name, { segment: true })`):`name`、`type`(`saveData`、`syncData`、`saveFunding`、`syncFunding`、`readFunding`、`readGaps`)、`folder`(`readGaps`).依序:非空字串→不含NUL→`isFileName(v, { platform: 'win32', win32Strict: true })`(平台固定,各執行環境同一結果),即拒`/`、反斜線、`.`、`..`、控制字元、`<>:"|?*`(冒號含磁碟機代號,`'D:'`會使路徑離開根資料夾)、尾端點或空白、Windows保留裝置名(不分大小寫、含加副檔名者);不合格之訊息`invalid <名稱>: must be a single file or folder name (...)`.含`..`段者必含分隔字元,故由分隔字元之判定涵蓋;`a..b`、`..a`合格.
+- 根資料夾(`checkPathRoot`,`chkPath(v, name)`:非空字串且不含NUL;可含分隔字元與`..`):`readFunding`、`readGaps`之`fdData`(必要參數),K線與資金費率之`opt.fdData`(`readFdData(rd)`,單一函數:`saveData`、`syncData`、`saveFunding`、`syncFunding`).處置(輸入檢測規格§11〈寫入或刪除目標之路徑opt比照〉):以`rd.strict`取值(只讀自有屬性、只讀一次),`undefined`與`null`視為未給而用`./data`;讀取拋錯拒`must be a non-empty string`;給了之值再經`checkPathRoot`出分層訊息(非字串或空字串、含NUL),不改用預設.
 - 檢查之值即使用之值:`saveData`只讀`opt.fdData`一次,傳給`saveNative`與`aggregateData`之路徑.
 - 不屬本規則:`symbol`、`endpoint`(只進請求)、`interval`(週期表白名單)、`dayStart`(進資料夾名前經`isday`,只收`YYYY-MM-DD`)、分段與月檔之tag(由時刻或檔名之正則得出).
-- 盤點:`Grep "checkPathName\(|checkPathRoot\(|readKlineFdData\(" src`:定義於`checkPaths.mjs`;呼叫於`saveData.mjs`(name、type、opt.fdData)、`syncData.mjs`(同)、`gaps.mjs`之`readGaps`(四參數)、`saveFunding.mjs`(`saveFunding`之name、type;`readFunding`之三參數)、`syncFunding.mjs`(name、type)、`fundingCommon.mjs`之`readFdData`.`Grep "path\.(resolve|join)\(" src`:各組成處之參數皆來自上列已檢之值或程式常數.`Grep "isFileName" src`只在`checkPaths.mjs`.
-- 測試:`unit-checkPaths` P1~P5(類別全集、窮舉短字串之落點不離根、各平台同一判定、K線`opt.fdData`之未給與無效);`api-entrances` N1~N4、N2b(入口×參數×各類值、零副作用、`undefined`與`null`寫到`<工作目錄>/data`、合格值落點、只讀一次);`unit-gaps` U7;`unit-funding` U7b;`api-funding` F13b.
+- 盤點:`Grep "checkPathName\(|checkPathRoot\(|readFdData\(" src`:定義於`checkPaths.mjs`;呼叫於`saveData.mjs`(name、type、opt.fdData)、`syncData.mjs`(同)、`gaps.mjs`之`readGaps`(四參數)、`saveFunding.mjs`(`saveFunding`之name、type、opt.fdData;`readFunding`之三參數)、`syncFunding.mjs`(name、type、opt.fdData).`Grep "path\.(resolve|join)\(" src`:各組成處之參數皆來自上列已檢之值或程式常數.`Grep "chkPath\(|isFileName" src`只在`checkPaths.mjs`(`chkPath`).
+- 測試:`unit-checkPaths` P1~P5(類別全集、窮舉短字串之落點不離根、各平台同一判定、`opt.fdData`之未給與無效、只讀自有屬性一次、opt非一般物件經`rd.strict`即拒)、P5b(訊息與`chkPath`逐字相同);`api-entrances` N1~N4、N2b(入口×參數×各類值、零副作用、`undefined`與`null`寫到`<工作目錄>/data`、合格值落點、只讀一次);`unit-gaps` U7;`unit-funding` U7b;`api-funding` F13b.
 
 ### W24 請求以Node內建fetch送出(`src/requestKlines.mjs`之`requestOnce`)
 
@@ -204,13 +205,14 @@
 - 測試:`api-http` H1~H8;`api-requestKlines` K1~K15;換用HTTP用戶端或升級Node而行為待核對時以`test/tools/parityHttp.mjs`(異常案矩陣)與`test/tools/parity.mjs --allow-client-headers`(成功路徑全矩陣)對基準版src對拍(基準版之依賴須可自該處解析).
 - 寫入console之請求網址經遮罩,見W26.
 
-### W25 opt本身與已移除之opt.proxy(`src/opts.mjs`之`checkOpt`、`checkNetOpt`)
+### W25 opt本身與已移除之opt.proxy(`src/opts.mjs`之`getReader`、`getNetReader`)
 
-- `opt`本身(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`與資金費率五函數):`undefined`與`null`視為未給,其餘非一般物件(陣列、字串、數值、布林、函數、Map、類別實例、已撤銷之Proxy等)拒絕`invalid opt: must be an object`(輸入參數檢測規格V4).
-- `opt.proxy`(送出請求之六函數:`downloadData`、`saveData`、`syncData`、`downloadFunding`、`saveFunding`、`syncFunding`):`undefined`與`null`視為未給;給了任何值(含`false`、空字串、`{}`、讀取拋錯)即拒絕`invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY`(不帶值).`readFunding`、`aggregateFunding`、`getIntervalPlan`不送請求,不檢查此鍵(V7).代理為行程層級:`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`加`HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`.
+- `opt`本身(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`與資金費率五函數):`getReader(fn, opt)`取wsemi`getOptReader`之讀取函數(tag`w-dwdata-binance <函數名>`),依`rd.opt`判定:`undefined`與`null`(`'absent'`)視為未給;非一般物件(`'invalid'`:陣列、字串、數值、布林、函數、Map、Date、類別實例;判定同wsemi`isPlainObj`,依原型、不讀`Symbol.toStringTag`)或判型即拋錯(`'unreadable'`:已撤銷之Proxy)拒絕`invalid opt: must be a readable object`(與wsemi`rd.strict`對同一opt所拋者逐字相同).依輸入參數檢測規格V4(使用者裁示丙):十函數皆讀嚴格鍵(資料口徑、寫入目標,或安全相關之`opt.proxy`),此類opt由`rd.strict`拒之;於入口先拒,使opt本身之判定先於各鍵(訊息之先後不變).資金費率函數與`readFdData`之`rd.strict`本身亦拒(備援;變異M14存活為此).
+- `opt.proxy`(送出請求之六函數:`downloadData`、`saveData`、`syncData`、`downloadFunding`、`saveFunding`、`syncFunding`;`getNetReader`):`rd.status('proxy')`非`'absent'`即拒——`undefined`與`null`視為未給;給了任何值(含`false`、空字串、`{}`、讀取拋錯)即拒絕`invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY`(不帶值;只讀自有屬性).`readFunding`、`aggregateFunding`、`getIntervalPlan`不送請求,不檢查此鍵(V7).代理為行程層級:`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`加`HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`.
 - 判定先於任何連網、建夾、寫檔、啟動計時器(async者reject、sync者throw),且先於讀取資料口徑與寫入目標之選項;套件內部傳給下層函數之opt不得帶`proxy`.
-- 盤點:`Grep "checkNetOpt\(" src`(定義於`opts.mjs`,呼叫於上列六函數之入口:`downloadData.mjs`、`saveData.mjs`、`syncData.mjs`、`downloadFunding.mjs`、`saveFunding.mjs`、`syncFunding.mjs`);`Grep "checkOpt\(" src`(另含`intervals.mjs`之`getIntervalPlan`、`aggregateFunding.mjs`、`saveFunding.mjs`之`readFunding`);`Grep "proxy" src`(只在`opts.mjs`之判定與各JSDoc).
-- 測試:`api-entrances` N7~N9(入口×值之全表、零副作用、`undefined`與`null`照常);`api-http` H9(子行程經本機假代理);`unit-funding` U3c.
+- K線函數(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`)只以`rd`讀`opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`;其餘之鍵仍以lodash`get`讀(繼承之鍵亦讀、同鍵可讀多次;見state〈已知缺口〉).
+- 盤點:`Grep "getNetReader\(" src`(定義於`opts.mjs`,呼叫於上列六函數之入口);`Grep "getReader\(" src`(另含`intervals.mjs`之`getIntervalPlan`、`aggregateFunding.mjs`、`saveFunding.mjs`之`readFunding`);`Grep "getOptReader\(" src`(只在`opts.mjs`之`getReader`);`Grep "isPlainObject|checkOpt|checkNetOpt" src`為0;`Grep "proxy" src`(只在`opts.mjs`之判定與各JSDoc).
+- 測試:`api-entrances` N7~N9(入口×值之全表、零副作用、`undefined`與`null`照常);`api-http` H9(子行程經本機假代理);`unit-funding` U3c(含與wsemi`rd.strict`之訊息逐字相同、`arguments`物件、繼承之鍵不讀).
 
 ### W26 寫入console之請求網址經遮罩(主控裁定;`src/maskRequestUrl.mjs`,依跨套件規格〈診斷輸出與遮罩〉D1、D3)
 
@@ -236,12 +238,12 @@
 | 請求之站點 | `Grep "fetch\(" src` | 只在`requestKlines.mjs`(`requestOnce`;K線與資金費率共用;W24) |
 | 請求網址之輸出 | `Grep "maskRequestUrl\(" src` 與 `Grep "console\.log\('url'" src` | 定義於`maskRequestUrl.mjs`,呼叫只在`downloadData.mjs`之`url`訊息;`url`訊息之引數皆經它(W26) |
 | 第三方HTTP用戶端之殘留 | `Grep "from 'axios'" src test` 與 `package.json`之dependencies | 0 |
-| opt本身與opt.proxy之判定 | `Grep "checkNetOpt\(\|checkOpt\(" src` | 見W25之站點全集 |
+| opt本身與opt.proxy之判定 | `Grep "getNetReader\(\|getReader\(" src` | 見W25之站點全集;`Grep "checkOpt\|checkNetOpt\|isPlainObject" src`為0 |
 | 重試之等待 | `Grep "timers.sleep\|delay\(" src` | `timers.sleep`只在`requestKlines.mjs`之重試與`downloadFunding.mjs`之`paceRequest`(W18);`delay(100)`只在`KLINE_SHAPE.afterOk`(K線之2xx回應後) |
 | 回應之形狀 | `Grep "requestRows\(\|KLINE_SHAPE\|isFundingData" src` | `requestRows`定義於`requestKlines.mjs`,呼叫者為`requestKlines`(`KLINE_SHAPE`)與`downloadFunding.mjs`之`fetchFundingRows` |
 | 資金費率之資料夾 | `Grep "FUNDING_FOLDER" src` | `saveFunding.mjs`(定義、`saveFunding`、`readFunding`) |
-| 資金費率之參數檢測 | `Grep "checkOpt\(\|readRunOpts\(\|readTimeZone\(" src` | `fundingCommon.mjs`(定義)、五個資金費率函數之入口;執行參數只經`readRunOpts` |
-| 組成路徑之參數 | `Grep "checkPathName\(\|checkPathRoot\(\|readKlineFdData\(" src` | 見W23之站點全集(六個公開入口與`readFdData`);舊格式之`invalid name`、`invalid type`為0 |
+| 資金費率之參數檢測 | `Grep "readRunOpts\(\|readTimeZone\(\|readDayStart\(" src` | `fundingCommon.mjs`(定義)、五個資金費率函數之入口;執行參數只經`readRunOpts`(`rd.int`);`Grep "readStrict\|getIntReader" src`為0 |
+| 組成路徑之參數 | `Grep "checkPathName\(\|checkPathRoot\(\|readFdData\(" src` | 見W23之站點全集(六個公開入口與`readFdData`);`Grep "readKlineFdData\|single folder name" src test`為0;舊格式之`invalid name`、`invalid type`為0 |
 | 同步間隔之判定 | `Grep "readTimeSyncInterval\(" src` | `opts.mjs`(定義)、`syncData.mjs`、`fundingCommon.mjs`(`syncFunding`用) |
 | 刪除檔案之站點 | `Grep "unlinkSync" src` | `gaps.mjs`(紀錄檔與暫存檔)、`saveFunding.mjs`(暫存檔、W19之不合格且無筆之月檔) |
 | 紀錄檔之讀寫 | `Grep "openGapStore\|parseGapFile\|_gaps.json\|GAP_FILE" src` | `gaps.mjs`(定義)、`saveData.mjs`(開啟、更新、重置、存檔)、`aggregateData.mjs`(只讀) |
@@ -250,6 +252,7 @@
 
 ## 破壞性變更紀錄
 
+- 參數檢測改用wsemi 1.9.91之共用函數(第789項,相對1.0.82;W21、W22、W23、W25):見README〈Breaking changes〉末項——opt本身非一般物件之訊息`must be an object`改`must be a readable object`且改依原型判定(`arguments`物件、模組命名空間物件改為接受);路徑之一段之訊息改`must be a single file or folder name (...)`;資金費率之選項與K線之`opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`只讀自有屬性;`aggregateFunding`之`records`各筆須為一般物件;`opt.debug`時執行參數讀取拋錯亦警告.合法值之行為不變(整數讀取之轉換以16萬案對拍0差異).
 - HTTP改用內建fetch、opt收嚴(相對1.0.81;W24、W25):見README〈Breaking changes〉末項(分套件進入點`dist`與直接匯入`src/`兩種使用端)——移除`axios`依賴;`opt.proxy`給了即拒(原忽略);`downloadData`、`saveData`、`syncData`、`getIntervalPlan`之`opt`非一般物件即拒(原靜默用預設);`dist`使用端:`User-Agent`、`Accept`改變,`url`訊息由空改為經遮罩之網址(W26),`ERR_NETWORK`改具體代碼;`src`使用端另:環境代理須`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`、其餘標頭預設值、連線與回應之等待上限、轉址次數、保留埠、`url`訊息經遮罩(不帶帳密,自組參數以外之查詢值為`***`;W26).合法值之K線之查詢字串、檔案、console(取得數據者)、回傳不變(`parity.mjs --allow-client-headers`;對`src`與`dist`之墊片皆對拍).
 - 資金費率(Gitea #252,W17~W22):只新增函數與匯出(`requestKlines.mjs`匯出`FETCH_OPTS`、`requestRows`、`isKlineData`,`classifyResult`多一個可省略之參數;`aggregateData.mjs`匯出`decSum`;`WDwdataBinace()`多5個函數),既有函數之行為不因新增而改.
 - 路徑參數收嚴與同步間隔(同為Gitea #252之版,相對1.0.80;W23、W11):見README〈Breaking changes〉末項——`name`、`type`、`readGaps`之`folder`須為單一資料夾名;`saveData`、`syncData`之`opt.fdData`給了而無效(非字串、空字串、含NUL、讀取拋錯;原非字串與空字串改用`./data`)即拒,`readGaps`之`fdData`含NUL即拒;K線函數該等參數之訊息改為`invalid <名稱>: must ...`;`syncData`之`timeSyncInterval`判定同`syncFunding`(超過2147483647、十六進位、二進位、八進位與遺失精度之字串改用預設).合法值之請求、檔案、console、回傳不變(`test/tools/parity.mjs`).

@@ -22,8 +22,8 @@ import aggregateData from './aggregateData.mjs'
 import { getIntervals, getIntervalPlan } from './intervals.mjs'
 import { getFetchOpts } from './requestKlines.mjs'
 import { getGapOpts, gridOpens, fpGapsOf, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
-import { checkPathName, readKlineFdData } from './checkPaths.mjs'
-import { checkNetOpt } from './opts.mjs'
+import { checkPathName, readFdData } from './checkPaths.mjs'
+import { getNetReader } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -58,7 +58,7 @@ ot.extend(timezone)
  * @param {String} endpoint - 資料 API 端點（例如幣安的 K 線 API）
  * @param {String} symbol - 幣種交易對，例如 'BTCUSDT'
  * @param {String} interval - K 線週期鍵（如 '1m', '1hr', '4hr', '1day' 等，全部週期鍵見上），亦為存檔子資料夾名
- * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be an object')
+ * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be a readable object')
  * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始時間（ISO 格式）
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 downloadData；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)
  * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋錯(同saveFunding)
@@ -98,11 +98,11 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
         throw new Error('invalid symbol')
     }
 
-    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網、建夾、寫檔)
-    opt = checkNetOpt(opt)
+    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網、建夾、寫檔); 其餘之鍵仍以get讀取(undefined與null之opt亦可)
+    let rd = getNetReader('saveData', opt)
 
     //fdData, 儲存之根資料夾(含NUL即拋); 只讀一次, 檢查之值即其後使用之值
-    let fdData = readKlineFdData(opt)
+    let fdData = readFdData(rd)
 
     //plan, 直接下載或合併; 週期鍵、aggregateFrom、timeZone無效(含須合併而偏移有變動)時於任何連網、建夾、寫檔前拋錯
     let plan = getIntervalPlan(interval, opt)

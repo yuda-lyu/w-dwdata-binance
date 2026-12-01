@@ -4,7 +4,8 @@ import path from 'path'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { classifyResult, isKlineData } from '../src/requestKlines.mjs'
 import downloadFunding, { isFundingRow, isFundingData, toFundingRecord } from '../src/downloadFunding.mjs'
-import { readRunOpts, checkOpt } from '../src/fundingCommon.mjs'
+import { readRunOpts as readRunOptsRd } from '../src/fundingCommon.mjs'
+import * as opts from '../src/opts.mjs'
 import saveFunding, { FUNDING_FOLDER, monthTagOf, monthBounds, formatFundingLine, parseFundingFile, listMonthTags, readFunding } from '../src/saveFunding.mjs'
 import syncFunding from '../src/syncFunding.mjs'
 import aggregateFunding from '../src/aggregateFunding.mjs'
@@ -30,6 +31,12 @@ let row = (i, extra = {}) => ({
 
 //isoIn, 不經dayjs之時間字串(固定偏移, 分鐘): 供對照
 let isoIn = (ms, offMin) => new Date(ms + offMin * 60000).toISOString().slice(0, 19)
+
+//getReader, 經命名空間取得(修前版無此匯出時只使用到之案失敗, 不致整檔載入失敗)
+let getReader = (...a) => opts.getReader(...a)
+
+//readRunOpts, 以opt呼叫: 同各資金費率函數, 於入口以getReader取讀取函數後讀執行參數
+let readRunOpts = (fn, opt) => readRunOptsRd(fn, getReader(fn, opt))
 
 //msgOf, 完整訊息之比對式
 let msgOf = (m) => (e) => {
@@ -216,18 +223,41 @@ describe('unit-funding', function() {
         getOptReader.resetWarned()
     })
 
-    it('U3c checkOpt: undefined與null視為未給; 一般物件(含無原型)原樣回傳; 其餘(陣列、字串、數值、布林、函數、Map、類別實例、已撤銷之Proxy)拋invalid opt', function() {
-        //W22: 輸入檢測規格V4
-        assert.deepStrictEqual(checkOpt(undefined), {})
-        assert.deepStrictEqual(checkOpt(null), {})
-        let o = { a: 1 }
-        assert.strictEqual(checkOpt(o), o)
+    it('U3c getReader: undefined與null視為未給; 一般物件(含無原型、帶偽Symbol.toStringTag)取其自有屬性; 其餘(陣列、字串、數值、布林、函數、Map、類別實例、已撤銷之Proxy)拋invalid opt(同wsemi rd.strict之訊息)', function() {
+        //W22、W25: 輸入檢測規格V4(opt須為一般物件, 只讀自有屬性; 讀嚴格鍵之函數拒非一般物件之opt)
+        assert.strictEqual(getReader('t', undefined).opt, 'absent')
+        assert.strictEqual(getReader('t', null).opt, 'absent')
+        assert.strictEqual(getReader('t', { a: 1 })('a', 0, () => true), 1)
         let n = Object.create(null)
-        assert.strictEqual(checkOpt(n), n)
+        n.a = 2
+        assert.strictEqual(getReader('t', n)('a', 0, () => true), 2)
+        assert.strictEqual(getReader('t', { a: 3, [Symbol.toStringTag]: 'Array' })('a', 0, () => true), 3)
+        //依原型判定(wsemi isPlainObj): arguments物件之原型為Object.prototype, 為一般物件(1.0.82之lodash isPlainObject拒之)
+        let args = (function() {
+            return arguments
+        })(4)
+        assert.strictEqual(getReader('t', args).opt, 'object')
+        //繼承之鍵不讀(只讀自有屬性)
+        Object.prototype.limit = 7 //eslint-disable-line no-extend-native
+        try {
+            assert.strictEqual(readRunOpts('t', {}).fu.limit, 1000)
+        }
+        finally {
+            delete Object.prototype.limit
+        }
         class A {}
         let bad = [[], ['x'], '', 'opt', 0, 5, true, false, () => {}, new Map(), new A(), new Date(), revoked()]
         for (let i = 0; i < bad.length; i++) {
-            assert.throws(() => checkOpt(bad[i]), msgOf('invalid opt: must be an object'), `第${i}個`)
+            assert.throws(() => getReader('t', bad[i]), msgOf('invalid opt: must be a readable object'), `第${i}個`)
+            //與wsemi之rd.strict對同一opt所拋之訊息逐字相同(訊息之單一來源)
+            let ws = ''
+            try {
+                getOptReader('t', bad[i]).strict('k', 0, () => true, 'x')
+            }
+            catch (err) {
+                ws = err.message
+            }
+            assert.ok(ws === 'invalid opt: must be a readable object', `wsemi第${i}個`)
         }
     })
 
@@ -401,8 +431,8 @@ describe('unit-funding', function() {
             }
             assert.throws(call('a\0SECRET'), msgOf(`invalid ${k}: must not contain a NUL character`), `${k} NUL`)
         }
-        assert.throws(() => readFunding(fdRoot, 'BTC', 'funding', []), msgOf('invalid opt: must be an object'))
-        assert.throws(() => readFunding(fdRoot, 'BTC', 'funding', 'UTC'), msgOf('invalid opt: must be an object'))
+        assert.throws(() => readFunding(fdRoot, 'BTC', 'funding', []), msgOf('invalid opt: must be a readable object'))
+        assert.throws(() => readFunding(fdRoot, 'BTC', 'funding', 'UTC'), msgOf('invalid opt: must be a readable object'))
         for (let v of ['', 5, true, {}, ['UTC']]) {
             assert.throws(() => readFunding(fdRoot, 'BTC', 'funding', { timeZone: v }), msgOf('invalid opt.timeZone: must be a non-empty string'), JSON.stringify(v))
         }
@@ -511,9 +541,21 @@ describe('unit-funding', function() {
             assert.throws(() => aggregateFunding(v, '4hr'), msgOf('invalid records: must be an array'))
         }
         let ok = { timeMs: 1, rateText: '0.1' }
-        for (let v of [undefined, null, 5, 'a', [1, 2]]) {
-            assert.throws(() => aggregateFunding([ok, v], '4hr'), msgOf('invalid records[1]: must be an object'))
+        //各筆須為一般物件(wsemi isPlainObj): 類別實例、Map、Date、已撤銷之Proxy亦拒
+        class Rec {
+            constructor() {
+                this.timeMs = 1
+                this.rateText = '0.1'
+            }
         }
+        let tagged = new Map([['timeMs', 1], ['rateText', '0.1']])
+        for (let [i, v] of [undefined, null, 5, 'a', [1, 2], new Rec(), tagged, new Date(1), () => ({}), revoked()].entries()) {
+            assert.throws(() => aggregateFunding([ok, v], '4hr'), msgOf('invalid records[1]: must be an object'), `第${i}案`)
+        }
+        //無原型之物件與帶偽Symbol.toStringTag之一般物件為一般物件
+        let bare = Object.assign(Object.create(null), { timeMs: 3600000, rateText: '0.25' })
+        let fake = { timeMs: 3600000, rateText: '0.5', [Symbol.toStringTag]: 'Array' }
+        assert.deepStrictEqual(aggregateFunding([bare, fake], '4hr', { timeZone: 'UTC' }).map((v) => [v.timeMs, v.sumText, v.count]), [[0, '0.75', 2]])
         let bads = [
             [{ rateText: '0.1' }, 'timeMs: must be a safe integer'],
             [{ timeMs: 'SECRET', rateText: '0.1' }, 'timeMs: must be a safe integer'],
@@ -554,8 +596,9 @@ describe('unit-funding', function() {
             assert.throws(() => aggregateFunding([ok], v), /^Error: invalid interval: must be one of 1m, 3m, /)
         }
         //opt
-        assert.throws(() => aggregateFunding([ok], '4hr', 'UTC'), msgOf('invalid opt: must be an object'))
-        assert.throws(() => aggregateFunding([ok], '4hr', [1]), msgOf('invalid opt: must be an object'))
+        assert.throws(() => aggregateFunding([ok], '4hr', 'UTC'), msgOf('invalid opt: must be a readable object'))
+        assert.throws(() => aggregateFunding([ok], '4hr', [1]), msgOf('invalid opt: must be a readable object'))
+        assert.throws(() => aggregateFunding([ok], '4hr', revoked()), msgOf('invalid opt: must be a readable object'))
         assert.throws(() => aggregateFunding([ok], '4hr', { timeZone: 8 }), msgOf('invalid opt.timeZone: must be a non-empty string'))
         assert.throws(() => aggregateFunding([ok], '4hr', { timeZone: 'America/New_York' }), /^Error: invalid opt\.timeZone: must be a fixed-offset time zone/)
         for (let v of ['', 5, '2020-1-1', '2019-02-29', 'SECRET']) {

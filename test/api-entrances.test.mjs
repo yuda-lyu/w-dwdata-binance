@@ -16,7 +16,7 @@ let deep = path.join(fdRoot, 'a', 'b', 'c', 'data')
 
 let wdd = WDwdataBinace()
 
-let SEG = (k) => `invalid ${k}: must be a single folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
+let SEG = (k) => `invalid ${k}: must be a single file or folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
 
 //recent, 昨日(UTC), 使需下載之分段只有最近者
 let recent = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
@@ -484,7 +484,7 @@ describe('api-entrances', function() {
         let r = await quiet(async () => {
             for (let en of OPT_ENTRIES) {
                 for (let i = 0; i < bad.length; i++) {
-                    await refused(en, { opt: bad[i] }, 'invalid opt: must be an object', `${en.id} 第${i}案`)
+                    await refused(en, { opt: bad[i] }, 'invalid opt: must be a readable object', `${en.id} 第${i}案`)
                     n++
                 }
             }

@@ -8,7 +8,7 @@ import pmKeyMutex from 'wsemi/src/pmKeyMutex.mjs'
 import timers from './timers.mjs'
 import { requestRows } from './requestKlines.mjs'
 import { reDec, reRateType, rateTypeOf, fundingKey, checkStr, checkEndpoint, checkTime, readTimeZone, readRunOpts } from './fundingCommon.mjs'
-import { checkNetOpt } from './opts.mjs'
+import { getNetReader } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -291,10 +291,10 @@ let downloadFundingDetail = async (endpoint, symbol, timeStart, timeEnd, opt = {
     checkStr(symbol, 'symbol')
     checkTime(timeStart, 'timeStart')
     checkTime(timeEnd, 'timeEnd')
-    opt = checkNetOpt(opt)
+    let rd = getNetReader('downloadFunding', opt)
 
     //timeZone, 給了而無效即拋(先於任何連網)
-    let timeZone = readTimeZone(opt)
+    let timeZone = readTimeZone(rd)
 
     //startMs, endMs, timeEnd含該秒
     let startMs = ot.tz(timeStart, timeZone).valueOf()
@@ -304,7 +304,7 @@ let downloadFundingDetail = async (endpoint, symbol, timeStart, timeEnd, opt = {
     }
 
     //執行參數(給了而無效改用預設)
-    let { fo, fu, useShowLog } = readRunOpts('downloadFunding', opt)
+    let { fo, fu, useShowLog } = readRunOpts('downloadFunding', rd)
 
     let d = await fetchFundingRows(endpoint, symbol, startMs, endMs, fo, fu, getFundingHooks(symbol, useShowLog))
     if (!d.complete) {

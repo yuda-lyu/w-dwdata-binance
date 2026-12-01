@@ -1,13 +1,11 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
-import iseint from 'wsemi/src/iseint.mjs'
 import isday from 'wsemi/src/isday.mjs'
 import istime from 'wsemi/src/istime.mjs'
-import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { FETCH_OPTS } from './requestKlines.mjs'
 import { getOffsets } from './intervals.mjs'
-import { checkStr, checkPathRoot } from './checkPaths.mjs'
-import { checkOpt, readTimeSyncInterval } from './opts.mjs'
+import { checkStr } from './checkPaths.mjs'
+import { readTimeSyncInterval } from './opts.mjs'
 
 
 //資金費率各函數共用之欄位格式、參數檢測與選項讀取(內部使用); 失敗訊息依'invalid <名稱>: must <規則>'且不帶輸入值
@@ -49,50 +47,19 @@ let checkTime = (v, name) => {
     }
 }
 
-//以下三者為決定資料口徑或寫入目標之選項: undefined與null視為未給, 給了而無效即拋(改用預設會使資料靜默錯置、缺漏或寫到他處), 讀取拋錯亦為無效
+//以下為決定資料口徑之選項(寫入目標opt.fdData見checkPaths.mjs之readFdData): 經getReader所得之rd以rd.strict讀取, undefined與null視為未給, 給了而無效即拋(改用預設會使資料靜默錯置、缺漏或寫到他處), 讀取拋錯亦為無效
 
 
-//readStrict, 讀取一次選項之值
-let readStrict = (opt, key, desc) => {
-    try {
-        return opt[key]
-    }
-    catch (err) {
-        throw new Error(`invalid opt.${key}: must be ${desc}`)
-    }
-}
-
-//readTimeZone, 時區(未給為'Asia/Taipei'; 檢測同getOffsets)
-let readTimeZone = (opt, dayStart) => {
-    let v = readStrict(opt, 'timeZone', 'a non-empty string')
-    if (v === undefined || v === null) {
-        v = 'Asia/Taipei'
-    }
+//readTimeZone, 時區(未給為'Asia/Taipei'; 非字串或空字串、讀取拋錯即拋'invalid opt.timeZone: must be a non-empty string', 其餘檢測同getOffsets)
+let readTimeZone = (rd, dayStart) => {
+    let v = rd.strict('timeZone', 'Asia/Taipei', isestr, 'a non-empty string')
     getOffsets(v, dayStart)
     return v
 }
 
 //readDayStart, 起始日(未給為'2020-01-01')
-let readDayStart = (opt) => {
-    let desc = 'a date string YYYY-MM-DD'
-    let v = readStrict(opt, 'dayStart', desc)
-    if (v === undefined || v === null) {
-        return '2020-01-01'
-    }
-    if (!isday(v)) {
-        throw new Error(`invalid opt.dayStart: must be ${desc}`)
-    }
-    return v
-}
-
-//readFdData, 儲存之根資料夾(未給為'./data')
-let readFdData = (opt) => {
-    let v = readStrict(opt, 'fdData', 'a non-empty string')
-    if (v === undefined || v === null) {
-        return './data'
-    }
-    checkPathRoot(v, 'opt.fdData')
-    return v
+let readDayStart = (rd) => {
+    return rd.strict('dayStart', '2020-01-01', isday, 'a date string YYYY-MM-DD')
 }
 
 
@@ -114,38 +81,28 @@ let FUNDING_OPTS = [
     ['timeRequestGap', 3500, { use: 'timer' }],
 ]
 
-//getIntReader, 以wsemi之getOptReader讀整數類執行參數: 未給或無效改用預設(opt.debug時警告), 數字字串轉為數值
-let getIntReader = (rd) => (key, def, spec) => {
-    let v = rd(key, def, (x) => iseint(x, spec), DESC_OPTS[key], `${def}`)
-    let n = typeof v === 'string' ? Number(v.trim()) : v
-    return n === 0 ? 0 : n //-0以0計
-}
-
-
 /**
- * 讀取資金費率函數之執行參數(內部使用)：undefined與null視為未給，給了而無效改用預設、不拋錯(opt.debug為true時另輸出警告，出口為opt.funLog或console.warn，警告不含傳入之值)；整數類接受數字字串並轉為數值。
+ * 讀取資金費率函數之執行參數(內部使用)：undefined與null視為未給，給了而無效改用預設、不拋錯(opt.debug為true時另輸出警告，出口為opt.funLog或console.warn，警告不含傳入之值)；整數類以wsemi之rd.int讀取(iseint判定，數字字串轉為數值，-0以0計)。
  *
  * @function readRunOpts
- * @param {String} fn - 函數名(用於警告)
- * @param {Object} opt - 設定參數(一般物件)
+ * @param {String} fn - 函數名(決定是否讀timeSyncInterval)
+ * @param {Function} rd - 該函數於入口以getReader(或getNetReader)取得之讀取函數(其tag為'w-dwdata-binance <函數名>'，用於警告)
  * @returns {Object} 回傳物件 { fo, fu, useShowLog, timeSyncInterval }，fo為{ retryTimes, timeRetry, timeRetryMax, timeRequest }，fu為{ limit, timeRequestGap }，timeSyncInterval僅fn為'syncFunding'時讀取(否則undefined)
  */
-let readRunOpts = (fn, opt) => {
-    let rd = getOptReader(`w-dwdata-binance ${fn}`, opt)
-    let int = getIntReader(rd)
+let readRunOpts = (fn, rd) => {
 
     //fo, 重試與逾時(預設與範圍同K線之FETCH_OPTS; netFailTimes為分段之停止條件, 資金費率任一頁失敗即停, 不適用)
     let fo = {}
     for (let [k, def, spec] of FETCH_OPTS) {
         if (k !== 'netFailTimes') {
-            fo[k] = int(k, def, spec)
+            fo[k] = rd.int(k, def, spec, DESC_OPTS[k])
         }
     }
 
     //fu
     let fu = {}
     for (let [k, def, spec] of FUNDING_OPTS) {
-        fu[k] = int(k, def, spec)
+        fu[k] = rd.int(k, def, spec, DESC_OPTS[k])
     }
 
     //useShowLog
@@ -169,11 +126,8 @@ export {
     checkStr,
     checkEndpoint,
     checkTime,
-    checkOpt,
-    readStrict,
     readTimeZone,
     readDayStart,
-    readFdData,
     readRunOpts
 }
 export default readRunOpts

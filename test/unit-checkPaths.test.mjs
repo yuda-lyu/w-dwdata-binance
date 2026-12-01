@@ -1,14 +1,21 @@
 import assert from 'assert'
 import path from 'path'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import { checkStr, checkPathRoot, checkPathName, readKlineFdData } from '../src/checkPaths.mjs'
-import { readTimeSyncInterval } from '../src/opts.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
+import * as cps from '../src/checkPaths.mjs'
+import * as opts from '../src/opts.mjs'
 
 
-//規格: sgud/rule/rulebook.md W23(組成路徑之參數: 單一判定)、W11(同步間隔之判定, syncData與syncFunding同一函數)
+//規格: sgud/rule/rulebook.md W23(組成路徑之參數: 單一判定, 判定與訊息為wsemi之chkPath)、W11(同步間隔之判定, syncData與syncFunding同一函數)、W25(opt本身)
 
-//SEG, 路徑之一段不合格(非字串、空、NUL以外)之固定訊息
-let SEG = (k) => `invalid ${k}: must be a single folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
+//受測之函數(經命名空間取得: 修前版無readFdData、getReader時只使用到之案失敗, 不致整檔載入失敗)
+let { checkStr, checkPathRoot, checkPathName } = cps
+let readFdData = (...a) => cps.readFdData(...a)
+let getReader = (...a) => opts.getReader(...a)
+let readTimeSyncInterval = (...a) => opts.readTimeSyncInterval(...a)
+
+//SEG, 路徑之一段不合格(非字串、空、NUL以外)之固定訊息(wsemi chkPath之segment訊息)
+let SEG = (k) => `invalid ${k}: must be a single file or folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
 
 //msgOf, 完整訊息之比對式
 let msgOf = (m) => (e) => {
@@ -127,22 +134,23 @@ describe('unit-checkPaths', function() {
         assert.throws(() => checkPathRoot('data\0SECRET', 'opt.fdData'), msgOf('invalid opt.fdData: must not contain a NUL character'))
     })
 
-    it('P5 readKlineFdData: undefined與null視為未給(用./data); 給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋固定訊息', function() {
-        //W23: K線之opt.fdData決定寫入目標, 判定同資金費率(輸入參數之檢測機制 §11〈寫入或刪除目標之路徑 opt 比照〉); undefined與null以外之假值亦為給了
-        for (let [i, opt] of [undefined, null, {}, 'x', 7, [], { fdData: undefined }, { fdData: null }, { other: 'x' }].entries()) {
-            assert.strictEqual(readKlineFdData(opt), './data', `未給第${i}案`)
+    it('P5 readFdData: undefined與null視為未給(用./data); 給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋固定訊息; 只讀自有屬性一次', function() {
+        //W23: K線與資金費率之opt.fdData決定寫入目標, 單一判定(輸入參數之檢測機制 §11〈寫入或刪除目標之路徑 opt 比照〉); undefined與null以外之假值亦為給了
+        let rf = (opt) => readFdData(getReader('t', opt))
+        for (let [i, opt] of [undefined, null, {}, Object.create(null), { fdData: undefined }, { fdData: null }, { other: 'x' }].entries()) {
+            assert.strictEqual(rf(opt), './data', `未給第${i}案`)
         }
         for (let v of ['./data', '../d', 'a b ', 'D:\\x\\data', '.', '..', 'CON', 'x']) {
-            assert.strictEqual(readKlineFdData({ fdData: v }), v, JSON.stringify(v))
+            assert.strictEqual(rf({ fdData: v }), v, JSON.stringify(v))
         }
         let bad = [
             '', 0, 7, NaN, Infinity, true, false, [], ['x'], ['./data'], {}, { toString: () => './data' }, () => './data', 1n, Symbol('x'), new String('./data'), revoked(), //eslint-disable-line no-new-wrappers
         ]
         for (let [i, v] of bad.entries()) {
-            assert.throws(() => readKlineFdData({ fdData: v }), msgOf('invalid opt.fdData: must be a non-empty string'), `給了而無效第${i}案`)
+            assert.throws(() => rf({ fdData: v }), msgOf('invalid opt.fdData: must be a non-empty string'), `給了而無效第${i}案`)
         }
         for (let [i, v] of ['\0', 'd\0SECRET', 'SECRET\0'].entries()) {
-            assert.throws(() => readKlineFdData({ fdData: v }), msgOf('invalid opt.fdData: must not contain a NUL character'), `含NUL第${i}案`)
+            assert.throws(() => rf({ fdData: v }), msgOf('invalid opt.fdData: must not contain a NUL character'), `含NUL第${i}案`)
         }
         //讀取拋錯(存取器)亦為無效, 訊息固定而不帶原錯誤之文字
         let opt = {}
@@ -152,7 +160,51 @@ describe('unit-checkPaths', function() {
                 throw new Error('SECRET-GETTER')
             },
         })
-        assert.throws(() => readKlineFdData(opt), msgOf('invalid opt.fdData: must be a non-empty string'), '讀取拋錯')
+        assert.throws(() => rf(opt), msgOf('invalid opt.fdData: must be a non-empty string'), '讀取拋錯')
+        //跨套件規格V4、V11: 只讀自有屬性(繼承之鍵視為未給), 每鍵只讀一次(檢查之值即使用之值)
+        Object.prototype.fdData = 'SECRET-INHERITED' //eslint-disable-line no-extend-native
+        try {
+            assert.strictEqual(rf({}), './data', '繼承之鍵不讀')
+        }
+        finally {
+            delete Object.prototype.fdData
+        }
+        let n = 0
+        let once = {}
+        Object.defineProperty(once, 'fdData', {
+            enumerable: true,
+            get() {
+                n++
+                return n === 1 ? './d1' : 'd\0x'
+            },
+        })
+        let rd = getReader('t', once)
+        assert.strictEqual(readFdData(rd), './d1')
+        assert.strictEqual(readFdData(rd), './d1', '同一讀取函數再讀為同一值')
+        assert.strictEqual(n, 1)
+        //opt本身非一般物件: 經getReader之入口即拒; 未經getReader而以wsemi之讀取函數直接讀者, 由rd.strict拒(同一訊息)
+        for (let [i, o] of ['x', 7, [], () => {}, new Map(), revoked()].entries()) {
+            assert.throws(() => rf(o), msgOf('invalid opt: must be a readable object'), `getReader第${i}案`)
+            assert.throws(() => readFdData(getOptReader('t', o)), msgOf('invalid opt: must be a readable object'), `rd.strict第${i}案`)
+        }
+    })
+
+    it('P5b checkPathRoot與checkPathName之訊息與wsemi chkPath逐字相同(判定只在chkPath)', function() {
+        //W23: 本套件只把chkPath之說明字串轉為拋錯, 不另寫判定
+        let vs = [...NON_STR(), 'a\0b', '\0', 'BTC', './data', '..', ...Object.values(BAD).flat(), ...LEGAL]
+        for (let [i, v] of vs.entries()) {
+            for (let [fn, seg] of [[checkPathRoot, false], [checkPathName, true]]) {
+                let exp = chkPath(v, 'name', { segment: seg })
+                let got = ''
+                try {
+                    fn(v, 'name')
+                }
+                catch (err) {
+                    got = err.message
+                }
+                assert.ok(got === exp, `第${i}案 ${fn === checkPathRoot ? 'root' : 'name'}`)
+            }
+        }
     })
 
     it('P6 readTimeSyncInterval: 1~2147483647之整數(含十進位之數字字串)用之; 超出與其他無效值(含非十進位整數之寫法)用60000; debug時以固定訊息警告', function() {

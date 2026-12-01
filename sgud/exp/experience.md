@@ -2,6 +2,15 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.過長時抽出舊者為`experience_<年月日>.md`,並於本檔註明何時抽出.
 
+## 改用wsemi 1.9.91之共用函數(2026-12-01,第789項)
+
+- **opt本身之判定放在入口之`getReader`,不只靠`rd.strict`自動拒**:資金費率函數與`readFdData`之第一個嚴格鍵即會拒非一般物件之opt(變異「`readFunding`不經`getReader`」存活,訊息逐字相同),但`downloadData`(只有`opt.proxy`)與`getIntervalPlan`(其餘之鍵以`get`讀)沒有先於副作用之嚴格讀取,拿掉入口判定即放行(變異M12、M13被殺);且`opt.proxy`以`rd.status`判定,opt非一般物件時`status`恆為`'absent'`,須先判opt本身.
+- **訊息之單一來源**:`getReader`之`invalid opt: must be a readable object`寫為常數(wsemi未匯出),以測試斷言與wsemi`rd.strict`對同一opt所拋者逐字相同(U3c);`checkPathRoot`、`checkPathName`只轉拋`chkPath`之回傳,以測試對全部類別值斷言逐字相同(P5b).
+- **`rd.int`與自寫之整數讀取等價**:`Number(v.trim())`(`-0`為0)與`Number(v)`兩種自寫版,對7組範圍×約2.3萬值(含空白、正負號、前導零、小數點、指數)共16萬案逐值相同;比對工具以`parseInt`與「不把`-0`轉0」兩種錯誤轉換驗過(各198、4案不同).
+- **lodash`isPlainObject`與wsemi`isPlainObj`之實差**:只在`arguments`物件與模組命名空間物件(舊拒、新收);帶`Symbol.toStringTag`之一般物件兩者皆收(lodash以暫時改寫該屬性取原始標籤)——憑文件推論「舊版拒帶標籤者」是錯的,以23類值實跑對照才知.
+- **修前紅之測試以命名空間匯入新匯出**(`import * as opts`,案內取`opts.getReader`):修前版缺此匯出時只有用到之案失敗,其餘案仍可對修前版判紅綠;`git archive`解出之檔為CRLF(`core.autocrlf=true`),與`git show`之位元組不同,只作行為基準.
+- **變異批次遇記憶體不足**:機器可用記憶體低時mocha之worker以`Zone Allocation failed`中止,摘要為0/0(未判定)或「Uncaught error outside test suite」;非變異所致,記憶體回復後單獨重跑該項即得結果,不可記為存活或被殺.
+
 ## 以Node內建fetch取代axios(2026-11-30,Node 24.22.1、undici 7.30.1,本機假伺服器實測)
 
 - **axios之行為中須自行重現者**:端點帳密轉`Authorization: Basic`(百分比解碼);`#`以後不送;轉址同源保留、跨源移除`Authorization`(fetch自行處理);本體不論`Content-Type`皆試`JSON.parse`、失敗留字串;重複之`Retry-After`取第一個(`Headers.get`以`, `串接,HTTP日期本身含逗號,不可直接切).

@@ -20,21 +20,24 @@
 | 依時區之界線合併(`aggregateData`) | 已完成;十進位精確加總、基底定稿判定、`aggregate.missing` | W5、W6、W8、W12 | `unit-aggregateData`、`api-saveDataAggregate`(G1~G17) |
 | `syncData` | 已完成;建立時檢查週期鍵、取得方式、時區,透傳`aggregateFrom` | W11 | `api-saveDataAggregate`(G14、G17) |
 | 請求形狀之一般化(`requestRows`:`isData`、`afterOk`、`send`;`classifyResult`之判定函數) | 已完成;K線經`KLINE_SHAPE`行為逐位不變 | W17 | `unit-funding`(U2)、`api-requestKlines`(K9、K14)、對拍`test/tools/parity.mjs` |
-| `downloadFunding`(資金費率歷史之下載、自動分頁、同時刻之一般與特別費率) | 已完成,未發布 | W17、W18、W22 | `unit-funding`(U1~U4)、`api-funding`(F1~F7b) |
+| `downloadFunding`(資金費率歷史之下載、自動分頁、同時刻之一般與特別費率) | 已完成(1.0.82) | W17、W18、W22 | `unit-funding`(U1~U4)、`api-funding`(F1~F7b) |
 | 資金費率之頻率節制(行程內排隊,含重試與並行呼叫) | 已完成 | W18 | `api-funding`(F3~F3e) |
-| `saveFunding`(月檔落檔、自末筆續抓、寫入前併入、不合格月檔之處置) | 已完成,未發布 | W19、W22 | `unit-funding`(U5、U6)、`api-funding`(F8~F13c) |
-| `readFunding`、`syncFunding`、`WDwdataBinace()`之掛出 | 已完成,未發布 | W20、W22 | `unit-funding`(U7、U7b、U9)、`unit-intervals`(I9)、`api-funding`(F14~F15) |
-| `aggregateFunding`(依週期彙整,界線同K線) | 已完成,未發布 | W21、W22 | `unit-funding`(U8、U8b)、`api-funding`(F16) |
+| `saveFunding`(月檔落檔、自末筆續抓、寫入前併入、不合格月檔之處置) | 已完成(1.0.82) | W19、W22 | `unit-funding`(U5、U6)、`api-funding`(F8~F13c) |
+| `readFunding`、`syncFunding`、`WDwdataBinace()`之掛出 | 已完成(1.0.82) | W20、W22 | `unit-funding`(U7、U7b、U9)、`unit-intervals`(I9)、`api-funding`(F14~F15) |
+| `aggregateFunding`(依週期彙整,界線同K線) | 已完成(1.0.82);`records`各筆須為一般物件(wsemi`isPlainObj`,第789項,未發布) | W21、W22 | `unit-funding`(U8、U8b)、`api-funding`(F16) |
+| 選項之讀取改用wsemi 1.9.91之共用函數(第789項):各入口一個`rd`(`getReader`/`getNetReader`,依`rd.opt`拒非一般物件之opt)、嚴格鍵`rd.strict`、整數執行參數與同步間隔`rd.int`、路徑參數`chkPath` | 已完成,未發布 | W21、W22、W23、W25 | `unit-funding`(U3、U3b、U3c、U7b、U8b)、`unit-checkPaths`(P1~P6、P5b)、`api-entrances`(N1、N7)、`api-funding`(F7、F13b) |
 | 資金費率之連網核對(手動,不在`npm test`) | 已完成:`node test/tools/liveFunding.mjs` | W17、W19 | 手動工具 |
 | 溢價指數(`premiumIndexKlines`之`BTCUSDT`、`marketKlines`之`pBTCUSDT`) | 既有函數即可取得(2026-11-30實測兩端點三段90根各欄逐位相同),未改程式,README已載 | — | 無(一次性實測) |
-| 組成儲存路徑之參數之單一判定(`name`、`type`、`folder`、`fdData`;K線與資金費率六個公開入口;`opt.fdData`給了而無效即拒) | 已完成,未發布 | W23 | `unit-checkPaths`(P1~P5)、`api-entrances`(N1~N4、N2b) |
-| 同步間隔之單一判定(`syncData`、`syncFunding`同寫法:十進位整數1~2147483647,其餘改用預設,`opt.debug`警告) | 已完成,未發布 | W11、W20 | `unit-checkPaths`(P6)、`api-entrances`(N5、N6) |
-| HTTP以Node內建`fetch`送出(移除`axios`依賴;查詢字串、標頭、帳密、轉址、回應解析、錯誤代碼) | 已完成,未發布 | W24 | `api-http`(H1~H8)、`api-requestKlines`;手動對拍`test/tools/parityHttp.mjs`、`parity.mjs --allow-client-headers` |
-| `opt`本身非一般物件即拒(K線函數與資金費率函數同一判定);`opt.proxy`給了即拒,代理改由執行環境(`NODE_USE_ENV_PROXY=1`) | 已完成,未發布 | W25 | `api-entrances`(N7~N9)、`api-http`(H9) |
-| console之請求網址經遮罩(`maskRequestUrl`:wsemi `maskDiagText`加本套件之查詢樣式,自組參數以外之查詢值與帳密遮為`***`) | 已完成,未發布 | W26 | `api-http`(H8、H10~H12) |
+| 組成儲存路徑之參數之單一判定(`name`、`type`、`folder`、`fdData`;K線與資金費率六個公開入口;`opt.fdData`給了而無效即拒) | 已完成(1.0.82);判定與訊息改經wsemi`chkPath`、`opt.fdData`之讀取併為單一`readFdData(rd)`(第789項,未發布) | W23 | `unit-checkPaths`(P1~P5、P5b)、`api-entrances`(N1~N4、N2b) |
+| 同步間隔之單一判定(`syncData`、`syncFunding`同寫法:十進位整數1~2147483647,其餘改用預設,`opt.debug`警告) | 已完成(1.0.82);改以`rd.int`讀(第789項,未發布) | W11、W20 | `unit-checkPaths`(P6)、`api-entrances`(N5、N6) |
+| HTTP以Node內建`fetch`送出(移除`axios`依賴;查詢字串、標頭、帳密、轉址、回應解析、錯誤代碼) | 已完成(1.0.82) | W24 | `api-http`(H1~H8)、`api-requestKlines`;手動對拍`test/tools/parityHttp.mjs`、`parity.mjs --allow-client-headers` |
+| `opt`本身非一般物件即拒(K線函數與資金費率函數同一判定);`opt.proxy`給了即拒,代理改由執行環境(`NODE_USE_ENV_PROXY=1`) | 已完成(1.0.82);訊息改`invalid opt: must be a readable object`、判定改依`rd.opt`(第789項,未發布) | W25 | `api-entrances`(N7~N9)、`api-http`(H9)、`unit-funding`(U3c) |
+| console之請求網址經遮罩(`maskRequestUrl`:wsemi `maskDiagText`加本套件之查詢樣式,自組參數以外之查詢值與帳密遮為`***`) | 已完成(1.0.82) | W26 | `api-http`(H8、H10~H12) |
 
 ## 最近一次驗證
 
+- 2026-12-01(第789項,改用wsemi 1.9.91之共用函數;wsemi升為1.9.91,版本仍為1.0.82,未發布、`dist/`與`docs/`未重產):全套`npm test`同一指令256案綠連跑5次(各約1分);改動之4檔(`unit-checkPaths`、`unit-funding`、`api-entrances`、`api-funding`)連跑20次各61案綠;`npm pack`解開之目錄為工作目錄再跑全套256案綠;eslint(`--ext .mjs src test g-*.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD(137,514位元組)可載入且新訊息與`src`相同.
+- 同輪修前紅(改動之4檔對HEAD之`src`):13案紅(行為紅9:路徑一段之訊息P1、P3、P5b、N1,opt之訊息U7b、F7、F13b、N7,`records`之類別實例U8b;介面紅4:新匯出`getReader`、`readFdData`不存在之P5、U3、U3b、U3c),48案綠;繼承之`fdData`、`timeZone`與`records`之類別實例另以探測對照(修前讀到繼承值、收類別實例).變異16項15項被殺,1項存活為等價(`readFunding`不經`getReader`仍由`rd.strict`拒,訊息逐字相同);`rd.int`與自寫之整數讀取以16萬案對拍0差異.
 - 2026-11-30(console之請求網址遮罩,W26;版本仍為1.0.81,未發布、`dist/`與`docs/`未重產):全套`npm test`255案綠(下一項之252案加`api-http` H10~H12;H8之轉址網址期望改為遮罩);`api-http`連跑20次、全套再跑4次、`npm pack`解開之目錄再跑一次皆綠;eslint(`--ext .mjs src test g-*.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD(136,027位元組,gzip 47,389)與`src`對同8組端點之`downloadData`、`saveData`之console逐列相同、不含秘密值.
 - 同輪對拍:`parity.mjs`全矩陣182案、2,366步、請求11,444次、檔44,237個、console 6,602列,對1.0.81之`src`(`--allow-client-headers`)與對本項前之`src`皆0處差異(工具另以`log`、`file`、`query`三種`--mutate`驗過皆判有差異);`parityHttp.mjs`83案對本項前之`src`只`endpoint-with-query`、`endpoint-query-and-hash`2案(端點查詢值改顯示`***`),對1.0.81之`src`7案(下一項之5案加此2案).
 - 同輪修前紅(新案對本項前之`src`):`api-http` H8、H10~H12紅,其餘綠;變異27項全數被殺.
@@ -56,12 +59,13 @@
 
 ## 已知缺口與待辦
 
-- 資金費率(W17~W22,Gitea #252):版本未改、未發布、`dist/`與`docs/`未重產.
+- 第789項(改用wsemi 1.9.91之共用函數):版本未改(1.0.82)、未發布、`dist/`與`docs/`未重產.資金費率(W17~W22)、路徑參數與同步間隔(W23、W11)、fetch與opt(W24~W26)已隨1.0.82於2026-11-30發布(以`npm pack`之`src/`核對).
+- K線函數(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`)除`opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`外之鍵仍以lodash`get`讀:繼承之鍵亦讀、同一鍵於各層可讀多次、存取器拋錯時原錯誤外拋(`getIntervalPlan`之`aggregateFrom`等);`timeZone`非字串、`dayStart`無效靜默改用預設(既有,W22末條).全面改經`rd`屬另案(未做).
+- `gaps.mjs`之紀錄檔與`saveFunding.mjs`之月檔以自寫之「寫暫存檔再改名」寫入;wsemi 1.9.91之`fsWriteTextAtomic`(獨佔建立暫存檔、改名前核對身分、忙碌碼重試)是否可替換未評估(第789項範圍外).
 - 資金費率:只往後續抓——只刪中間之月檔不會被補回;交易所事後補登或改寫早於已存末筆之筆不會被偵測;較舊之不合格月檔`saveFunding`不檢查(`readFunding`讀到即拋,處置為刪除該檔及其後之全部月檔).
 - 資金費率:頻率節制只限同一行程;同一資料夾之跨行程同時寫入未上鎖(同一行程內以寫入前重讀併入避免遺漏).
 - 資金費率:`downloadFunding`任一頁失敗即回`undefined`(要部分結果者用`saveFunding`);`aggregateFunding`只列有結算之根;公開檔案庫之月檔(無標記價格)未納入.
 - 資金費率:418、429超限或403用盡重試只停止本次呼叫;同行程之下一次呼叫(含`syncFunding`之下一輪)仍會送出(同K線之作法).
-- 路徑參數與同步間隔(W23、W11,相對1.0.80之收嚴):版本未改、未發布、`dist/`與`docs/`未重產.
 - `fdData`之各段不檢查Windows保留裝置名(它是使用端指定之整條路徑,主控裁定維持).
 - 資金費率函數之參數檢測依跨套件規格(W22),與K線函數之處置有別(W22末條);K線之`endpoint`、`symbol`等訊息仍為舊格式.
 - 合併時逐列以dayjs解析時間字串;以小週期為基底自很早之`dayStart`回補時,回補未完之每輪會重讀已下載之基底(以`15m`為基底自2020年約24萬列,每輪數秒,且基底各列於該輪內全數留在記憶體,約百餘MB量級,未實測).可改以固定偏移換算、並於處理完之基底分段逐出快取(未做).
@@ -74,7 +78,6 @@
 - `url`訊息之遮罩(W26):路徑內之權杖(非鍵值對形式)不遮;端點自帶之非秘密查詢參數亦顯示為`***`(秘密鍵名無法列舉,未列名者一律遮);主機名稱以`token`、`secret`等結尾且帶埠號者,其後內容一併遮掉.
 - 直接匯入`src/`之使用端原靠`HTTP_PROXY`、`HTTPS_PROXY`自動經代理者,須設`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`,否則直接連線且不報錯.
 - 內建`fetch`之上限無法由`opt`調整:連線10秒、回應標頭與本體各約300秒(`timeRequest`大於300000時以300秒為準,實測304秒);轉址20次;拒絕連向少數保留埠.
-- 重試與缺根(相對1.0.61)之修改案:版本未改、未發布、`dist/`與`docs/`未重產.
 - 上市前之長期間(例:小週期且`dayStart`遠早於上市):紀錄檔為每資料夾一個(`_gaps.json`),每次執行讀一次、有變動才寫;標註前每輪重抓同現行(紀錄每輪更新而重寫整檔),標註後不再請求且紀錄無變動則不寫.`1m`自2017年全為上市前之最壞情形約8萬個分段、檔約27MB(上限64MiB),讀入與逐範圍檢查之成本隨分段數線性增加(每範圍約2個時區字串解析,約數十微秒;實測數字見`sgud/exp/experience.md`).
 - 紀錄檔之`interval`或`timeZone`與本次呼叫不符(直接下載者變更`timeZone`而未換`fdData`)時整檔視為無紀錄並於下次寫入時覆蓋(原有之累計丟失);同分段檔之限制,README已載.
 - 有日光節約之時區之直接下載(如`1hr`、`3m`):紀錄檔之範圍須在所屬分段之請求起訖內,分段起訖為線性之牆鐘字串、跨回撥者比名目長1小時,故上界給2小時餘裕(`unit-gaps` U12);回撥重複之一小時內之根,`from`之牆鐘字串往返解析可能錯置一小時,該範圍不合格時整檔視為無紀錄而重新累計(既有之時間標示限制).

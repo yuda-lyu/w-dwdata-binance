@@ -7,13 +7,12 @@ import isbol from 'wsemi/src/isbol.mjs'
 import isday from 'wsemi/src/isday.mjs'
 import isp0int from 'wsemi/src/isp0int.mjs'
 import cint from 'wsemi/src/cint.mjs'
-import getOptReader from 'wsemi/src/getOptReader.mjs'
 import saveData from './saveData.mjs'
 import { getIntervalPlan } from './intervals.mjs'
 import { getFetchOpts } from './requestKlines.mjs'
 import { getGapOpts } from './gaps.mjs'
-import { checkPathName, readKlineFdData } from './checkPaths.mjs'
-import { checkNetOpt, readTimeSyncInterval } from './opts.mjs'
+import { checkPathName, readFdData } from './checkPaths.mjs'
+import { getNetReader, readTimeSyncInterval } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -72,8 +71,8 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
         throw new Error('invalid symbol')
     }
 
-    //opt本身與已移除之opt.proxy(無效即拋, 先於啟動任何計時器)
-    opt = checkNetOpt(opt)
+    //opt本身與已移除之opt.proxy(無效即拋, 先於啟動任何計時器); 其餘之鍵仍以get讀取(undefined與null之opt亦可)
+    let rd = getNetReader('syncData', opt)
 
     //timeZone
     let timeZone = get(opt, 'timeZone')
@@ -102,7 +101,7 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
     }
 
     //fdData, 儲存之根資料夾(含NUL即拋)
-    let fdData = readKlineFdData(opt)
+    let fdData = readFdData(rd)
 
     //timeGrace, 名目收棒後之寬限(毫秒)
     let timeGrace = get(opt, 'timeGrace')
@@ -112,7 +111,7 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
     timeGrace = cint(timeGrace)
 
     //timeSyncInterval, 判定同syncFunding(readTimeSyncInterval): 超過計時器上限者setInterval會改以1毫秒觸發, 與非十進位整數之寫法及其他無效值皆改用預設(opt.debug時警告)
-    let timeSyncInterval = readTimeSyncInterval(getOptReader('w-dwdata-binance syncData', opt))
+    let timeSyncInterval = readTimeSyncInterval(rd)
 
     //timeBudget, 每輪處理舊分段之時間上限, 取同步間隔之80%, 令單輪於下次觸發前結束而不被重入旗標略過
     let timeBudget = Math.floor(timeSyncInterval * 0.8)

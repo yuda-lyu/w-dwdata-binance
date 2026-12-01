@@ -501,7 +501,7 @@ describe('api-funding', function() {
         }
         cases.push([{ ...ok(), timeStart: e0, timeEnd: '2020-01-01T23:59:59' }, undefined, 'invalid timeEnd: must not be earlier than timeStart'])
         for (let v of [[], 'UTC', 5, true, new Map()]) {
-            cases.push([ok(), v, 'invalid opt: must be an object'])
+            cases.push([ok(), v, 'invalid opt: must be a readable object'])
         }
         for (let v of ['', 8, false, {}]) {
             cases.push([ok(), { timeZone: v }, 'invalid opt.timeZone: must be a non-empty string'])
@@ -883,8 +883,10 @@ describe('api-funding', function() {
 
     it('F13b saveFunding 與 syncFunding 之引數: 一般參數、opt、dayStart、timeZone、fdData無效即拒(saveFunding reject、syncFunding同步throw), 不連網、不建夾、未啟動計時器', async function() {
         //W22: 一般參數(K2、§5.1)、V4、決定資料口徑與寫入目標之opt(§11)給了而無效即拒; V17檢測先於任何副作用
-        let cwdData = path.resolve('./data/BTC/funding')
-        let before0 = fs.existsSync(cwdData)
+        //工作目錄改為夾具內之空資料夾: 無效之fdData(''解析為工作目錄、改用預設為'./data')若被放行(修前版或變異), 寫入落在夾具內而隨夾具清除, 不寫到套件根
+        let cwd0 = process.cwd()
+        let here = path.join(fdRoot, 'f13b-cwd')
+        fs.mkdirSync(here, { recursive: true })
         let fdData = path.join(fdRoot, 'f13b')
         let ok = () => ({ name: 'BTC', type: 'funding', endpoint: ep(), symbol: 'TESTUSDT' })
         let cases = []
@@ -898,8 +900,8 @@ describe('api-funding', function() {
             cases.push([{ ...ok(), endpoint: v }, { fdData }, 'invalid endpoint: must be an http or https URL'])
         }
         cases.push([{ ...ok(), symbol: '' }, { fdData }, 'invalid symbol: must be a non-empty string'])
-        cases.push([ok(), [], 'invalid opt: must be an object'])
-        cases.push([ok(), 'x', 'invalid opt: must be an object'])
+        cases.push([ok(), [], 'invalid opt: must be a readable object'])
+        cases.push([ok(), 'x', 'invalid opt: must be a readable object'])
         for (let v of ['', 7, '2020-1-1', '2019-02-29', 'SECRET']) {
             cases.push([ok(), { fdData, dayStart: v }, 'invalid opt.dayStart: must be a date string YYYY-MM-DD'])
         }
@@ -925,6 +927,7 @@ describe('api-funding', function() {
             timersStarted++
             return si(...a)
         }
+        process.chdir(here)
         try {
             for (let i = 0; i < cases.length; i++) {
                 let [a, opt, m] = cases[i]
@@ -944,11 +947,12 @@ describe('api-funding', function() {
         }
         finally {
             globalThis.setInterval = si
+            process.chdir(cwd0)
         }
         assert.strictEqual(timersStarted, 0)
         assert.strictEqual(reqs.length, 0)
         assert.strictEqual(fs.existsSync(fdData), false)
-        assert.strictEqual(fs.existsSync(cwdData), before0, '未寫入預設資料夾')
+        assert.deepStrictEqual(fs.readdirSync(here), [], '未寫入工作目錄(含預設資料夾./data)')
     })
 
     it('F13c 儲存之資料夾: fdData未給(或null)時為./data; 執行參數無效改用預設而照常執行', async function() {

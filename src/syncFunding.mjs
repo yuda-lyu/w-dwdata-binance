@@ -2,9 +2,9 @@ import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
 import saveFunding from './saveFunding.mjs'
-import { checkStr, checkEndpoint, readTimeZone, readDayStart, readFdData, readRunOpts } from './fundingCommon.mjs'
-import { checkPathName } from './checkPaths.mjs'
-import { checkNetOpt } from './opts.mjs'
+import { checkStr, checkEndpoint, readTimeZone, readDayStart, readRunOpts } from './fundingCommon.mjs'
+import { checkPathName, readFdData } from './checkPaths.mjs'
+import { getNetReader } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -44,15 +44,15 @@ let syncFunding = (name, type, endpoint, symbol, opt = {}) => {
     checkPathName(type, 'type')
     checkEndpoint(endpoint)
     checkStr(symbol, 'symbol')
-    opt = checkNetOpt(opt)
+    let rd = getNetReader('syncFunding', opt)
 
     //決定資料口徑與寫入目標之選項, 建立時即檢查(無效即拋, 先於啟動任何計時器)
-    let dayStart = readDayStart(opt)
-    let timeZone = readTimeZone(opt, dayStart)
-    let fdData = readFdData(opt)
+    let dayStart = readDayStart(rd)
+    let timeZone = readTimeZone(rd, dayStart)
+    let fdData = readFdData(rd)
 
     //執行參數(給了而無效改用預設), 透傳轉換後之數值
-    let { fo, fu, useShowLog, timeSyncInterval } = readRunOpts('syncFunding', opt)
+    let { fo, fu, useShowLog, timeSyncInterval } = readRunOpts('syncFunding', rd)
 
     let t = null
     let b = false

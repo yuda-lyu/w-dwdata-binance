@@ -164,7 +164,7 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 | `timeNoData` | 604800000 | `saveData`、`syncData` | 標註所需之首末有效觀察相隔(毫秒，非負整數) | **拋** `invalid opt.timeNoData: must be a non-negative integer` |
 | `useResetGaps` | false | `saveData` | 本次先刪除期間內各分段之紀錄 | 只有 `true` 為啟用，其餘視為未給 |
 
-- `opt` 本身只有 `undefined` 與 `null` 視為未給；給了而非一般物件(字串、數值、布林、陣列、`Map`、類別實例等)者拒絕 `invalid opt: must be an object`(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`，與資金費率函數同一判定)。
+- `opt` 本身只有 `undefined` 與 `null` 視為未給；給了而非一般物件(原型為 `Object.prototype` 或 `null` 者為一般物件，判定同 wsemi 之 `isPlainObj`，不讀 `Symbol.toStringTag`；字串、數值、布林、陣列、函數、`Map`、`Date`、類別實例、已撤銷之 Proxy 等皆非)者拒絕 `invalid opt: must be a readable object`(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`，與資金費率函數同一判定)。`opt.proxy`、`opt.fdData`、`opt.timeSyncInterval` 只讀 `opt` 之自有屬性(繼承之鍵視為未給)，每次呼叫只讀一次。
 - `undefined`、`null` 視為未給(用預設)。整數類接受數字字串(如 `'3'`、`' 50 '`、`'1e3'`)並轉為數值後使用；非整數、`Infinity`、`NaN`、`'0x10'`、超出安全整數或超出上限者為無效。
 - `noDataTimes` 與 `timeNoData` 決定何時永久標註為缺根、之後不再抓(改用預設會使資料靜默缺漏)，故給了而無效即拋(先於任何連網、建夾、寫檔；`saveData` 為 reject，`syncData` 於建立時同步拋，未啟動計時器)，訊息不帶輸入值；其餘為執行參數，無效改用預設(不拋)。
 - **合併**：`aggregate.missing` 中 `reason: 'gap'` 之元素，於缺之基底根有紀錄或其分段本次請求失敗時另含 `cause`(最嚴者：`'unobserved'` 基底分段本次請求失敗而無資料 > `'unknown'` 尚未嘗試 > `'pending'` > `'nodata'`)與 `causes: { pending, nodata, unobserved, unknown }`(根數)，含 `pending` 者另含 `validCount`(最少)與 `firstValid`(最早)；缺之基底根全為 `'unknown'`(無紀錄且本次未失敗，例：`timeBudget` 留待下次之基底段、分段檔殘缺)時不附(同既有)。基底第一段請求失敗時，其目標根原被當成上市前而不列入 `missing`，現列入(不論該失敗是否為有效觀察)；真正上市前(未失敗)之 `pending`、`nodata` 照舊不列(可由 `gaps` 查得)。
@@ -205,6 +205,12 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
         - 連線建立上限 10 秒、等待回應標頭與本體各上限約 300 秒(皆仍歸為 `timeout` 而重試，`timeRequest` 大於 300000 時以 300 秒為準)；轉址上限 20 次(原 21 次)；內建 `fetch` 拒絕連向少數保留埠(如 6000、10080)，該情形與無法解析之 HTTP 回應之 `code` 為 `null`。
         - `url` 訊息改為經遮罩(見〈[HTTP and proxy](#http-and-proxy)〉)：端點含帳密者不再帶帳密；端點自帶或轉址帶入之查詢值由原樣改為 `***`。
     - `symbol` 含 `: $ , ! ' ( ) ~` 者，查詢字串中該字元可能改為百分比編碼(伺服器解碼結果相同；交易所之交易對不含這些字元)。
+- **參數檢測改用 wsemi 之共用函數**(相對於 1.0.82；依賴 wsemi 1.9.91 以上；合法值之請求、檔案、console 輸出與回傳皆不變)：
+    - `opt` 本身非一般物件時之訊息由 `invalid opt: must be an object` 改為 `invalid opt: must be a readable object`(全部 10 個函數；與 wsemi 之 `getOptReader` 一致)。一般物件改依原型判定(wsemi `isPlainObj`；帶 `Symbol.toStringTag` 之 `opt` 於判定時不再被暫時改寫該屬性)：`arguments` 物件與模組命名空間物件原被拒絕，現為一般物件；其餘之判定不變。
+    - 組成路徑之一段之參數(`name`、`type`、`readGaps` 之 `folder`)不合格時之訊息由 `must be a single folder name (...)` 改為 `must be a single file or folder name (...)`(wsemi `chkPath`；合格與否之判定不變)。
+    - 資金費率函數之選項，與 K 線函數之 `opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`，只讀 `opt` 之自有屬性：加在 `Object.prototype` 之同名鍵不再被讀取(視為未給)。
+    - `aggregateFunding` 之 `records` 各筆須為一般物件：類別實例、`Map`、`Date` 原被接受(以其屬性讀 `timeMs`、`rateText`)，現拒絕 `invalid records[<i>]: must be an object`；已撤銷之 Proxy 之訊息由 `must be a readable object` 改為 `must be an object`。
+    - `opt.debug` 為 `true` 時，執行參數(資金費率之 `limit` 等與兩個同步函數之 `timeSyncInterval`)讀取時拋錯者(存取器)亦輸出警告(原只改用預設、不警告)。
 
 ## Funding rate history
 
@@ -270,7 +276,7 @@ test()
 | `name`、`type` | 單一資料夾名(儲存路徑之一段；規則與 K 線函數相同，見〈[Breaking changes](#breaking-changes)〉) |
 | `readFunding` 之 `fdData` | 非空字串且不含 NUL |
 | `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
-| `records` | 物件之陣列，各含 `timeMs`(安全整數或數字字串)與 `rateText`(不帶指數之十進位數字字串) |
+| `records` | 一般物件(原型為 `Object.prototype` 或 `null`)之陣列，各含 `timeMs`(安全整數或數字字串)與 `rateText`(不帶指數之十進位數字字串) |
 
 引數無效、`opt` 不是一般物件、`downloadFunding`、`saveFunding`、`syncFunding` 給了 `opt.proxy`(見〈[HTTP and proxy](#http-and-proxy)〉)，或 `timeZone`、`dayStart`、`fdData`、`aggregateFrom` 無效者，於任何請求、建夾、寫檔**之前**拒絕：`downloadFunding` 與 `saveFunding` 為 reject，`syncFunding`(未啟動計時器)、`readFunding`、`aggregateFunding` 同步拋錯。訊息之格式為 `invalid <名稱>: must ...`，不帶傳入之值。
 

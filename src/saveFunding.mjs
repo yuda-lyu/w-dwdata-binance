@@ -9,9 +9,9 @@ import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import { fetchFundingRows, getFundingHooks, logFundingFail } from './downloadFunding.mjs'
-import { reDec, reRateType, fundingKey, checkStr, checkEndpoint, checkOpt, readTimeZone, readDayStart, readFdData, readRunOpts } from './fundingCommon.mjs'
-import { checkNetOpt } from './opts.mjs'
-import { checkPathRoot, checkPathName } from './checkPaths.mjs'
+import { reDec, reRateType, fundingKey, checkStr, checkEndpoint, readTimeZone, readDayStart, readRunOpts } from './fundingCommon.mjs'
+import { getReader, getNetReader } from './opts.mjs'
+import { checkPathRoot, checkPathName, readFdData } from './checkPaths.mjs'
 
 
 ot.extend(utc)
@@ -232,15 +232,15 @@ let saveFunding = async (name, type, endpoint, symbol, opt = {}) => {
     checkPathName(type, 'type')
     checkEndpoint(endpoint)
     checkStr(symbol, 'symbol')
-    opt = checkNetOpt(opt)
+    let rd = getNetReader('saveFunding', opt)
 
     //決定資料口徑與寫入目標之選項, 給了而無效即拋(先於任何連網、建夾、寫檔)
-    let dayStart = readDayStart(opt)
-    let timeZone = readTimeZone(opt, dayStart)
-    let fdData = readFdData(opt)
+    let dayStart = readDayStart(rd)
+    let timeZone = readTimeZone(rd, dayStart)
+    let fdData = readFdData(rd)
 
     //執行參數(給了而無效改用預設)
-    let { fo, fu, useShowLog } = readRunOpts('saveFunding', opt)
+    let { fo, fu, useShowLog } = readRunOpts('saveFunding', rd)
 
     //fd
     let fd = path.resolve(fdData, name, type, FUNDING_FOLDER)
@@ -360,8 +360,8 @@ let readFunding = (fdData, name, type, opt = {}) => {
     checkPathRoot(fdData, 'fdData')
     checkPathName(name, 'name')
     checkPathName(type, 'type')
-    opt = checkOpt(opt)
-    let timeZone = readTimeZone(opt)
+    let rd = getReader('readFunding', opt)
+    let timeZone = readTimeZone(rd)
     let fd = path.resolve(fdData, name, type, FUNDING_FOLDER)
     let rs = []
     for (let tag of listMonthTags(fd)) {
