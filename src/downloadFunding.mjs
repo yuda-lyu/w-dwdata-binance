@@ -88,34 +88,36 @@ let fundingPace = {
     last: null,
 }
 
-//paceQueue, 行程內之資金費率請求排隊(同一鍵之工作逐一執行)
+//paceQueue, 行程內之請求排隊(同一鍵之工作逐一執行; 資金費率之鍵為'funding', 公開資料檔之metrics為'metrics')
 let paceQueue = pmKeyMutex()
 
 
 /**
- * 依gap節制資金費率請求之送出(內部使用)：gap大於0時行程內之請求排隊逐一送出，每次送出與前一次請求結束至少相隔gap毫秒(經timers.sleep；時鐘倒退時至多等gap)；gap為0不排隊、不等待。
+ * 依gap節制請求之送出(內部使用；資金費率，與公開資料檔之metrics各用一組狀態與佇列)：gap大於0時行程內同一佇列之請求排隊逐一送出，每次送出與同一佇列之前一次請求結束至少相隔gap毫秒(經timers.sleep；時鐘倒退時至多等gap)；gap為0不排隊、不等待。
  *
  * @async
  * @function paceRequest
  * @param {Number} gap - 相隔毫秒數
  * @param {Function} request - 送出一次請求之函數
+ * @param {Object} [pace=fundingPace] - 節制狀態 { last }(最近一次請求結束之時刻)；未給為資金費率之狀態
+ * @param {String} [key='funding'] - 佇列之鍵；未給為資金費率之佇列
  * @returns {Promise} 回傳request之結果
  */
-let paceRequest = async (gap, request) => {
+let paceRequest = async (gap, request, pace = fundingPace, key = 'funding') => {
     let send = async () => {
         try {
             return await request()
         }
         finally {
-            fundingPace.last = Date.now()
+            pace.last = Date.now()
         }
     }
     if (gap === 0) {
         return send()
     }
-    return paceQueue('funding', async () => {
-        if (fundingPace.last !== null) {
-            let w = fundingPace.last + gap - Date.now()
+    return paceQueue(key, async () => {
+        if (pace.last !== null) {
+            let w = pace.last + gap - Date.now()
             if (w > 0) {
                 await timers.sleep(Math.min(w, gap))
             }

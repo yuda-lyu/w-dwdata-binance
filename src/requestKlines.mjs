@@ -58,7 +58,7 @@ let decodeSafe = (v) => {
 }
 
 
-//buildRequest, 端點與查詢參數組成請求之網址與標頭: 端點之#以後不送出, 既有之查詢字串保留並以'&'接上參數(以URLSearchParams組);
+//buildRequest, 端點與查詢參數組成請求之網址與標頭: 端點之#以後不送出, 既有之查詢字串保留並以'&'接上參數(以URLSearchParams組; 參數為空物件時不接任何字元, 供以網址指定檔案之請求);
 //端點含帳密者改以Authorization(Basic)標頭送出(內建fetch不接受網址內帳密); 只支援http與https; 明給Accept: application/json, 其餘標頭為內建fetch之預設
 let buildRequest = (endpoint, params) => {
     let u = new URL(endpoint) //無法解析者拋TypeError, code為'ERR_INVALID_URL'
@@ -74,7 +74,11 @@ let buildRequest = (endpoint, params) => {
     let search = u.search
     u.search = ''
     u.hash = ''
-    return { url: `${u.href}${search ? `${search}&` : '?'}${new URLSearchParams(params)}`, headers }
+    let q = String(new URLSearchParams(params))
+    if (q === '') {
+        return { url: `${u.href}${search}`, headers }
+    }
+    return { url: `${u.href}${search ? `${search}&` : '?'}${q}`, headers }
 }
 
 
@@ -110,8 +114,9 @@ let getErrCode = (err, aborted, received) => {
 
 
 //requestOnce, 以Node內建之fetch送出一次GET; 自送出至收完回應超過timeRequest即中止, 任何HTTP狀態皆回傳回應而不拋(3xx依fetch之預設跟隨)
-//成功收完回應時response為{ status, headers(Headers), data(見parseBody), url(最終網址) }, err為null; 否則response為null, err只帶代碼{ code }(不含網址)
-let requestOnce = async (endpoint, params, timeRequest) => {
+//成功收完回應時response為{ status, headers(Headers), data, url(最終網址) }, err為null; 否則response為null, err只帶代碼{ code }(不含網址)
+//data: body未給時為本體之文字經parseBody; body為'buffer'時為本體之原始位元組(Buffer, 供壓縮檔等二進位之回應)
+let requestOnce = async (endpoint, params, timeRequest, body) => {
     let ac = new AbortController()
     let timer = setTimeout(() => {
         ac.abort()
@@ -120,7 +125,7 @@ let requestOnce = async (endpoint, params, timeRequest) => {
     try {
         let r = buildRequest(endpoint, params)
         res = await fetch(r.url, { headers: r.headers, signal: ac.signal })
-        let data = parseBody(await res.text())
+        let data = body === 'buffer' ? Buffer.from(await res.arrayBuffer()) : parseBody(await res.text())
         return { response: { status: res.status, headers: res.headers, data, url: res.url }, err: null, aborted: false }
     }
     catch (err) {
@@ -238,12 +243,12 @@ let KLINE_SHAPE = {
  * @param {Object} fo - getFetchOpts之回傳
  * @param {Object} [ctx={}] - 本次執行之狀態 { reachable, halted, haltKind }
  * @param {Object} [hooks={}] - { onAttempt(response, c), log(msg) }，onAttempt於每次請求後呼叫
- * @param {Object} [shape=KLINE_SHAPE] - 端點之形狀 { isData(data, params), afterOk(), send(request) }：isData判定2xx回應之內容是否合格(不合格為'invalidResponse'而重試)；afterOk於每次2xx回應後呼叫並等待其完成(null則不呼叫)；send選填，給了則每次請求(含重試)皆經send(request)送出(request為送出一次請求之函數)，供端點節制送出之頻率，未給則直接送出
+ * @param {Object} [shape=KLINE_SHAPE] - 端點之形狀 { isData(data, params), afterOk(), send(request), body }：isData判定2xx回應之內容是否合格(不合格為'invalidResponse'而重試)；afterOk於每次2xx回應後呼叫並等待其完成(null則不呼叫)；send選填，給了則每次請求(含重試)皆經send(request)送出(request為送出一次請求之函數)，供端點節制送出之頻率，未給則直接送出；body選填，'buffer'時回應之內容為原始位元組(Buffer，供公開資料檔之zip)，未給時同既有(文字經JSON解析)
  * @returns {Promise} resolve回傳 { kind, httpStatus, code, attempts, response, data }，kind見classifyResult，data於kind為'ok'時為回應之內容，否則為null
  */
 let requestRows = async (endpoint, params, fo, ctx = {}, hooks = {}, shape = KLINE_SHAPE) => {
     let isData = (data) => shape.isData(data, params)
-    let request = () => requestOnce(endpoint, params, fo.timeRequest)
+    let request = () => requestOnce(endpoint, params, fo.timeRequest, shape.body)
     let attempts = 0
     let c = null
     let rr = null

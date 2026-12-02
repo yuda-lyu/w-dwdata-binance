@@ -7,7 +7,7 @@ import WDwdataBinace from '../src/WDwdataBinace.mjs'
 import { FUNDING_FOLDER } from '../src/saveFunding.mjs'
 
 
-//規格: sgud/rule/rulebook.md W23(組成路徑之參數: 各入口同一判定, 先於任何連網、建夾、寫檔、啟動計時器)、W11(syncData之同步間隔)、W25(opt本身與已移除之opt.proxy); README〈Breaking changes〉
+//規格: sgud/rule/rulebook.md W23(組成路徑之參數: 各入口同一判定, 先於任何連網、建夾、寫檔、啟動計時器)、W11(syncData之同步間隔)、W25(opt本身與已移除之opt.proxy)、W32(metrics之各入口同一判定; symbol組成網址之一段); README〈Breaking changes〉
 
 let fdRoot = path.resolve('./test/_tmp/api-entrances')
 
@@ -42,7 +42,8 @@ let LEGAL = ['BTC', '1000PEPE', 'BTC-USDT', 'a..b', '..a', '.hidden', 'a b', 'CO
 
 describe('api-entrances', function() {
     let server = null
-    let reqs = 0
+    let reqs = 0 //全部請求
+    let reqsMetrics = 0 //其中metrics之日檔
     let ep = () => `http://127.0.0.1:${server.address().port}/klines`
     let fsOrig = {}
     let writes = []
@@ -125,7 +126,10 @@ describe('api-entrances', function() {
         }
     }
 
-    //ENTRIES, 各公開入口: segs為路徑之一段之參數, async者以reject回報(不得同步拋), 其餘同步throw
+    //symOf, metrics之交易對(組成網址之一段): 案例所給者(含undefined), 未給為TESTUSDT
+    let symOf = (a) => ('symbol' in a ? a.symbol : 'TESTUSDT')
+
+    //ENTRIES, 各公開入口: segs為路徑之一段之參數, async者以reject回報(不得同步拋), 其餘同步throw; noFdData者不收fdData
     let ENTRIES = [
         {
             id: 'saveData(直接下載)',
@@ -165,6 +169,29 @@ describe('api-entrances', function() {
             segs: ['name', 'type', 'folder'],
             call: (a) => wdd.readGaps(a.fdData, a.name, a.type, a.folder),
         },
+        {
+            id: 'saveMetrics',
+            async: true,
+            segs: ['name', 'type', 'symbol'],
+            call: (a) => wdd.saveMetrics(a.name, a.type, ep(), symOf(a), { fdData: a.fdData, dayStart: recent, timeRequestGap: 0, retryTimes: 0 }),
+        },
+        {
+            id: 'syncMetrics',
+            segs: ['name', 'type', 'symbol'],
+            call: (a) => wdd.syncMetrics(a.name, a.type, ep(), symOf(a), { fdData: a.fdData, dayStart: recent }),
+        },
+        {
+            id: 'readMetrics',
+            segs: ['name', 'type'],
+            call: (a) => wdd.readMetrics(a.fdData, a.name, a.type),
+        },
+        {
+            id: 'downloadMetrics',
+            async: true,
+            noFdData: true,
+            segs: ['symbol'],
+            call: (a) => wdd.downloadMetrics(ep(), symOf(a), `${recent}T00:00:00`, `${recent}T01:00:00`, { timeRequestGap: 0, retryTimes: 0 }),
+        },
     ]
 
     //refused, 斷言該呼叫以固定訊息拒絕(async者reject且不同步拋, 其餘同步throw)
@@ -190,6 +217,12 @@ describe('api-entrances', function() {
         fs.mkdirSync(fdRoot, { recursive: true })
         server = http.createServer((req, res) => {
             reqs++
+            if (req.url.includes('-metrics-')) {
+                reqsMetrics++
+                res.writeHead(404, { 'content-type': 'application/xml' }) //公開資料檔之日檔: 無檔
+                res.end('<Error><Code>NoSuchKey</Code></Error>')
+                return
+            }
             res.writeHead(200, { 'content-type': 'application/json' })
             res.end('[]')
         })
@@ -228,12 +261,12 @@ describe('api-entrances', function() {
             log.restore()
             t.restore()
         }
-        assert.strictEqual(n, 15 * BAD_ALL.length, '前提: 入口與參數之組合數')
+        assert.strictEqual(n, 24 * BAD_ALL.length, '前提: 入口與參數之組合數')
         assert.deepStrictEqual([reqs, writes, t.delays, fs.existsSync(path.join(fdRoot, 'a'))], [0, [], [], false])
     })
 
-    it('N2 各入口之根資料夾給了而無效(非字串、空字串、含NUL、讀取拋錯)即拒(K線與資金費率同一判定), 不連網、不建夾、不寫檔、未啟動計時器', async function() {
-        //W23: opt.fdData(寫入目標)給了而無效即拒(輸入參數之檢測機制 §11); readFunding與readGaps之fdData為必要參數, undefined與null亦拒
+    it('N2 各入口之根資料夾給了而無效(非字串、空字串、含NUL、讀取拋錯)即拒(K線、資金費率與metrics同一判定), 不連網、不建夾、不寫檔、未啟動計時器', async function() {
+        //W23: opt.fdData(寫入目標)給了而無效即拒(輸入參數之檢測機制 §11); readFunding、readGaps與readMetrics之fdData為必要參數, undefined與null亦拒
         let t = spyTimers()
         let log = captureLog()
         let n = 0
@@ -241,8 +274,8 @@ describe('api-entrances', function() {
         guardFs()
         try {
             let nul = `${deep}\0SECRET`
-            for (let en of ENTRIES) {
-                let required = en.id === 'readFunding' || en.id === 'readGaps'
+            for (let en of ENTRIES.filter((e) => !e.noFdData)) {
+                let required = en.id === 'readFunding' || en.id === 'readGaps' || en.id === 'readMetrics'
                 let key = required ? 'fdData' : 'opt.fdData'
                 await refused(en, { name: 'BTC', type: 'price', folder: '4hr', fdData: nul }, `invalid ${key}: must not contain a NUL character`, en.id)
                 let vs = ['', 0, 7, NaN, true, false, [], ['x'], [deep], {}, new String(deep), () => deep] //eslint-disable-line no-new-wrappers
@@ -267,6 +300,8 @@ describe('api-entrances', function() {
                 { id: 'syncData', call: () => wdd.syncData('BTC', 'price', ep(), 'TESTUSDT', bad()) },
                 { id: 'saveFunding', async: true, call: () => wdd.saveFunding('BTC', 'funding', ep(), 'TESTUSDT', bad()) },
                 { id: 'syncFunding', call: () => wdd.syncFunding('BTC', 'funding', ep(), 'TESTUSDT', bad()) },
+                { id: 'saveMetrics', async: true, call: () => wdd.saveMetrics('BTC', 'metrics', ep(), 'TESTUSDT', bad()) },
+                { id: 'syncMetrics', call: () => wdd.syncMetrics('BTC', 'metrics', ep(), 'TESTUSDT', bad()) },
             ]
             for (let en of calls) {
                 await refused(en, {}, 'invalid opt.fdData: must be a non-empty string', `${en.id} 讀取拋錯`)
@@ -277,7 +312,7 @@ describe('api-entrances', function() {
             log.restore()
             t.restore()
         }
-        assert.strictEqual(n, 7 * 12 + 2 * 2, '前提: 入口與無效值之組合數')
+        assert.strictEqual(n, 10 * 12 + 3 * 2, '前提: 入口與無效值之組合數')
         assert.deepStrictEqual([reqs, writes, t.delays, fs.existsSync(path.join(fdRoot, 'a'))], [0, [], [], false])
     })
 
@@ -318,6 +353,7 @@ describe('api-entrances', function() {
         let log = captureLog()
         let fdData = path.join(fdRoot, 'legal')
         reqs = 0
+        reqsMetrics = 0
         try {
             for (let [i, v] of LEGAL.entries()) {
                 for (let k of ['name', 'type']) {
@@ -330,8 +366,14 @@ describe('api-entrances', function() {
                     wdd.syncFunding(a.name, a.type, ep(), 'TESTUSDT', { fdData, dayStart: recent })
                     assert.deepStrictEqual(wdd.readFunding(fdData, a.name, a.type), [], `readFunding ${k} ${v}`)
                     assert.deepStrictEqual(wdd.readGaps(fdData, a.name, a.type, a.folder), [], `readGaps ${k} ${v}`)
+                    let rm = await wdd.saveMetrics(a.name, a.type, ep(), 'TESTUSDT', { fdData, dayStart: recent, timeZone: 'UTC', timeRequestGap: 0 })
+                    assert.deepStrictEqual([rm.complete, rm.fd, rm.missingDays], [true, path.join(fdData, a.name, a.type, 'metrics'), [recent]], `saveMetrics ${k} ${v}`)
+                    wdd.syncMetrics(a.name, a.type, ep(), 'TESTUSDT', { fdData, dayStart: recent })
+                    assert.deepStrictEqual(wdd.readMetrics(fdData, a.name, a.type), [], `readMetrics ${k} ${v}`)
                 }
                 assert.deepStrictEqual(wdd.readGaps(fdData, 'BTC', 'price', v), [], `readGaps folder ${v}`)
+                //合格之交易對(組成網址之一段): 照常請求(本機無檔)
+                assert.deepStrictEqual(await wdd.downloadMetrics(ep(), v, `${recent}T00:00:00`, `${recent}T01:00:00`, { timeZone: 'UTC', timeRequestGap: 0 }), [], `downloadMetrics symbol ${v}`)
             }
             for (let v of ['1day_tz+0800_d20200101_from8hr', '8hr_tz-0500_d20200101']) {
                 assert.deepStrictEqual(wdd.readGaps(fdData, 'BTC', 'price', v), [], v)
@@ -341,7 +383,8 @@ describe('api-entrances', function() {
             log.restore()
             t.restore()
         }
-        assert.strictEqual(reqs, LEGAL.length * 2, '乾跑不連網; 每次saveFunding一次請求')
+        assert.strictEqual(reqs, LEGAL.length * 5, '乾跑不連網; 每次saveFunding、saveMetrics(1日)、downloadMetrics(1日)各一次請求')
+        assert.strictEqual(reqsMetrics, LEGAL.length * 3, '其中metrics之日檔')
     })
 
     it('N4 K線之opt.fdData: saveData只讀一次, 檢查之值即建夾與合併所用之值', async function() {
@@ -371,8 +414,8 @@ describe('api-entrances', function() {
         }
     })
 
-    it('N5 syncData與syncFunding之同步間隔同一判定: 十進位整數1~2147483647(含數字字串)用之; 超出、非十進位整數之寫法與其他無效值用60000', async function() {
-        //W11: 超過計時器上限者setInterval會改以1毫秒觸發; 數字字串指十進位(輸入參數之檢測機制 K4、§3.1); 兩入口一致
+    it('N5 syncData、syncFunding與syncMetrics之同步間隔同一判定: 十進位整數1~2147483647(含數字字串)用之; 超出、非十進位整數之寫法與其他無效值用60000', async function() {
+        //W11: 超過計時器上限者setInterval會改以1毫秒觸發; 數字字串指十進位(輸入參數之檢測機制 K4、§3.1); 各入口一致
         let t = spyTimers()
         let log = captureLog()
         let cases = [
@@ -385,6 +428,7 @@ describe('api-entrances', function() {
         let entries = [
             ['syncData', (v) => wdd.syncData('S', 'price', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync'), dayStart: recent, timeZone: 'UTC', interval: '1day', useShowLog: true, timeSyncInterval: v })],
             ['syncFunding', (v) => wdd.syncFunding('S', 'funding', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync'), dayStart: recent, timeRequestGap: 0, useShowLog: true, timeSyncInterval: v })],
+            ['syncMetrics', (v) => wdd.syncMetrics('S', 'metrics', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync'), dayStart: recent, timeZone: 'UTC', timeRequestGap: 0, useShowLog: true, timeSyncInterval: v })],
         ]
         try {
             for (let [id, make] of entries) {
@@ -451,6 +495,11 @@ describe('api-entrances', function() {
         { id: 'getIntervalPlan', call: (a) => wdd.getIntervalPlan('4hr', a.opt) },
         { id: 'readFunding', call: (a) => wdd.readFunding(deep, 'BTC', 'funding', a.opt) },
         { id: 'aggregateFunding', call: (a) => wdd.aggregateFunding([], '4hr', a.opt) },
+        { id: 'downloadMetrics', async: true, net: true, call: (a) => wdd.downloadMetrics(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, a.opt) },
+        { id: 'saveMetrics', async: true, net: true, call: (a) => wdd.saveMetrics('BTC', 'metrics', ep(), 'TESTUSDT', a.opt) },
+        { id: 'syncMetrics', net: true, call: (a) => wdd.syncMetrics('BTC', 'metrics', ep(), 'TESTUSDT', a.opt) },
+        { id: 'readMetrics', call: (a) => wdd.readMetrics(deep, 'BTC', 'metrics', a.opt) },
+        { id: 'aggregateMetrics', call: (a) => wdd.aggregateMetrics([], '4hr', a.opt) },
     ]
 
     //revoked, 已撤銷之Proxy(讀取即拋)
@@ -489,7 +538,7 @@ describe('api-entrances', function() {
                 }
             }
         })
-        assert.strictEqual(n, 10 * 17, '前提: 入口與無效值之組合數')
+        assert.strictEqual(n, 15 * 17, '前提: 入口與無效值之組合數')
         assert.deepStrictEqual([reqs, r.writes, r.delays], [0, [], []])
     })
 
@@ -516,7 +565,7 @@ describe('api-entrances', function() {
                 await refused(en, { opt: { proxy: 'x', fdData: 7, timeZone: 'No/Zone' } }, msg, `${en.id} 併其他無效值`)
             }
         })
-        assert.strictEqual(n, 7 * 10, '前提: 入口與proxy值之組合數')
+        assert.strictEqual(n, 10 * 10, '前提: 入口與proxy值之組合數')
         assert.deepStrictEqual([reqs, r.writes, r.delays, fs.existsSync(path.join(fdRoot, 'proxy-refused'))], [0, [], [], false])
     })
 
@@ -554,6 +603,15 @@ describe('api-entrances', function() {
                 await log.waitFor('syncFunding finish', round)
                 assert.strictEqual(fs.statSync(path.join(fdData, 'S', 'price', '4hr')).isDirectory(), true, `syncData ${id}`)
                 assert.strictEqual(reqs - n, 6, `${id} 同步任務各一次請求`)
+                //metrics(本機無檔: 各請求之日皆404)
+                let m = { fdData, dayStart: recent, timeZone: 'UTC', timeRequestGap: 0, ...o }
+                assert.deepStrictEqual(await wdd.downloadMetrics(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, { ...m }), [], id)
+                assert.deepStrictEqual((await wdd.saveMetrics('BTC', 'metrics', ep(), 'TESTUSDT', { ...m })).missingDays, [recent], id)
+                let w = wdd.syncMetrics('S', 'metrics', ep(), 'TESTUSDT', { ...m, useShowLog: true })
+                w.run()
+                w.stop()
+                await log.waitFor('syncMetrics finish', round)
+                assert.strictEqual(reqs - n, 9, `${id} metrics各一次請求`)
             }
             //opt本身為undefined與null
             for (let opt of [undefined, null]) {
@@ -562,6 +620,9 @@ describe('api-entrances', function() {
                 assert.deepStrictEqual(wdd.aggregateFunding([], '1day', opt), [])
                 assert.deepStrictEqual(wdd.readFunding(path.join(here, 'data'), 'BTC', 'funding', opt), [])
                 assert.deepStrictEqual(await wdd.downloadFunding(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, opt), [])
+                assert.deepStrictEqual(wdd.aggregateMetrics([], '1day', opt), [])
+                assert.deepStrictEqual(wdd.readMetrics(path.join(here, 'data'), 'BTC', 'metrics', opt), [])
+                assert.deepStrictEqual(await wdd.downloadMetrics(ep(), 'TESTUSDT', `${recent}T00:00:00`, `${recent}T01:00:00`, opt), [])
             }
         }
         finally {

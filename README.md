@@ -76,7 +76,7 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 ```
 
 - **未啟用時內建 `fetch` 不理會 `HTTPS_PROXY`、`HTTP_PROXY`，直接連線**(與舊版之差異見〈[Breaking changes](#breaking-changes)〉末項)。
-- `opt.proxy` 已移除：`downloadData`、`saveData`、`syncData`、`downloadFunding`、`saveFunding`、`syncFunding` 給了(`undefined` 與 `null` 以外之任何值)即拒絕 `invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY`(先於任何連網、建夾、寫檔、啟動計時器)。1.0.81 以前此選項未生效。
+- `opt.proxy` 已移除：`downloadData`、`saveData`、`syncData`、`downloadFunding`、`saveFunding`、`syncFunding`(與〈[Futures metrics history](#futures-metrics-history)〉之 `downloadMetrics`、`saveMetrics`、`syncMetrics`)給了(`undefined` 與 `null` 以外之任何值)即拒絕 `invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY`(先於任何連網、建夾、寫檔、啟動計時器)。1.0.81 以前此選項未生效。
 
 ## Intervals and day boundary
 
@@ -320,6 +320,117 @@ test()
 - 不同行程同時對同一資料夾呼叫 `saveFunding` 彼此不上鎖。
 - 不使用公開之歷史檔案庫(`data.binance.vision`；其資料沒有標記價格)。
 - 對公開端點之連網核對不在 `npm test` 內；請執行 `node test/tools/liveFunding.mjs`。
+
+## Futures metrics history
+
+幣安 USDⓈ-M 合約之 metrics 歷史，取自公開資料檔(`https://data.binance.vision/data/futures/um/daily/metrics/<SYMBOL>/<SYMBOL>-metrics-<YYYY-MM-DD>.zip`，不需 API 金鑰)。每 UTC 日一個 zip，內含一個 CSV，每 5 分鐘一列快照：
+
+| 交易所之欄 | 回傳之鍵 | 對照(2026-11-30 00:00 UTC 之 BTCUSDT 與公開 REST 端點逐值比對) |
+|---|---|---|
+| `create_time` | `timeMs`、`time` | 快照時刻(UTC，秒) |
+| `sum_open_interest` | `sumOpenInterest` | 同 `/futures/data/openInterestHist` 之 `sumOpenInterest`(數值相同，小數位數不同) |
+| `sum_open_interest_value` | `sumOpenInterestValue` | 同上之 `sumOpenInterestValue`(數值相同，小數位數不同) |
+| `count_toptrader_long_short_ratio` | `countToptraderLongShortRatio` | 近於 `/futures/data/topLongShortAccountRatio` 之 `longShortRatio`(3.74084999 對 3.7416，不相同) |
+| `sum_toptrader_long_short_ratio` | `sumToptraderLongShortRatio` | 近於 `/futures/data/topLongShortPositionRatio` 之 `longShortRatio`(2.08986300 對 2.0899) |
+| `count_long_short_ratio` | `countLongShortRatio` | 近於 `/futures/data/globalLongShortAccountRatio` 之 `longShortRatio`(3.25393239 對 3.2535，不相同) |
+| `sum_taker_long_short_vol_ratio` | `sumTakerLongShortVolRatio` | 同 `/futures/data/takerlongshortRatio` 時刻為 `create_time` 前 5 分鐘者之 `buySellRatio`，即 5 分 K 線 `[create_time−5分, create_time)` 之主動買量與賣量之比 |
+
+公開資料檔之實況(2026-12-02 讀取 BTCUSDT 2020-09-01 ~ 2026-07-31 之 2,160 檔、ETHUSDT 2021-12-01 ~ 2026-07-31 之 1,704 檔，與 2026-11 之數檔)：
+
+- 表頭皆同上；數值欄之空值寫為 `""` 或空欄(大戶之兩欄於 2021-12-31 ~ 2022-12-13 之間有 315 日整日皆空，兩交易對相同)；`0` 寫為 `0E-8`(交易所以 Java 之 BigDecimal 輸出)；小數位數 1 ~ 16 位不一。
+- BTCUSDT 2020-09-01 ~ 2021-05-21 之 263 檔有重複列(多數每列兩次，內容相同)；2024-03-04 以後約 600 檔之列未依時刻排列；部分日缺列(一日缺 1 ~ 162 列不等)。
+- 某日無檔時回 HTTP 404：上市前(BTCUSDT 之檔始於 2020-09-01，ETHUSDT 始於 2021-12-01)，或當日之檔尚未發布(2026-11-30 之檔於 2026-12-01 07:20 UTC 發布)。另無月檔(`monthly/metrics`)。
+
+本節之函數皆為新增；K線與資金費率函數之行為不變。
+
+#### Example:
+> **Link:** [[dev source code](https://github.com/yuda-lyu/w-dwdata-binance/blob/master/g-metricsBTCUSDT.mjs)]
+```alias
+import WDwdataBinace from 'w-dwdata-binance'
+
+async function test() {
+
+    //wdd
+    let wdd = WDwdataBinace()
+
+    //USDⓈ-M合約之metrics歷史(公開資料檔之日檔所在之資料夾)
+    let endpoint = 'https://data.binance.vision/data/futures/um/daily/metrics'
+
+    //下載一段期間(依opt.timeZone; timeEnd含該秒; 逐UTC日各一個請求)
+    let rs = await wdd.downloadMetrics(endpoint, 'BTCUSDT', '2024-01-01T00:00:00', '2024-01-01T23:59:59', { timeZone: 'UTC' })
+    console.log(rs.length, rs[0])
+    // => 288 { time: '2024-01-01T00:00:00', timeMs: 1704067200000, sumOpenInterest: 74006.266, sumOpenInterestValue: 3131493738.8974, countToptraderLongShortRatio: 1.3682031, sumToptraderLongShortRatio: 1.253668, countLongShortRatio: 1.50710938, sumTakerLongShortVolRatio: 1.31174499 }
+
+    //依週期彙整(UTC之1小時; 各欄為根內最晚之快照)
+    console.log(wdd.aggregateMetrics(rs, '1hr', { timeZone: 'UTC' })[0])
+    // => { time: '2024-01-01T00:00:00', timeMs: 1704067200000, count: 12, timeLastMs: 1704070500000, sumOpenInterest: 73695.732, sumOpenInterestValue: 3131503297.618697, countToptraderLongShortRatio: 1.33857595, sumToptraderLongShortRatio: 1.26066648, countLongShortRatio: 1.47345593, sumTakerLongShortVolRatio: 1.30374857 }
+
+    //存至./data/BTC/metrics/metrics/, 每小時自已存之末筆續抓(交易所每日發布前一日之檔一次)
+    let p = wdd.syncMetrics('BTC', 'metrics', endpoint, 'BTCUSDT', { dayStart: '2020-09-01', timeSyncInterval: 3600000, useShowLog: true })
+    p.run()
+
+}
+test()
+```
+
+### API
+
+| 函數 | 作用 | 回傳 |
+|---|---|---|
+| `downloadMetrics(endpoint, symbol, timeStart, timeEnd, opt)` | 下載期間內之全部快照(逐 UTC 日各一個請求) | Promise：紀錄之陣列(沒有紀錄為 `[]`)；某日重試後仍失敗為 `undefined`(不回傳部分結果) |
+| `saveMetrics(name, type, endpoint, symbol, opt)` | 存成月檔，並自已存之末筆續抓 | Promise：`{ fd, timeFrom, timeLast, added, segments: [{ tag, n, added }], complete }`，有無檔之日時另含 `missingDays`，未取完時另含 `failed` |
+| `syncMetrics(name, type, endpoint, symbol, opt)` | 每 `opt.timeSyncInterval` 毫秒呼叫一次 `saveMetrics`；前一輪未結束時略過該輪 | `{ run, stop }` |
+| `readMetrics(fdData, name, type, opt)` | 讀取已存之快照(不連網、不寫檔) | 紀錄之陣列；資料夾不存在為 `[]`；月檔不合格時拋 `invalid metrics file: <檔名>` |
+| `aggregateMetrics(records, interval, opt)` | 依週期彙整：某根之各欄為 `create_time` 落在 `[開始, 結束)` 而該欄有值之快照中最晚者 | `[{ time, timeMs, count, timeLastMs, <六欄> }]`，只列有快照之根 |
+
+五者亦掛於 `WDwdataBinace()` 回傳之物件。
+
+**紀錄**：`{ time, timeMs, sumOpenInterest, sumOpenInterestValue, countToptraderLongShortRatio, sumToptraderLongShortRatio, countLongShortRatio, sumTakerLongShortVolRatio }`。`time` 為 `opt.timeZone` 之 `YYYY-MM-DDTHH:mm:ss`。六欄為數值，交易所之空值為 `null`(`0E-8` 為 `0`)；交易所之原字串存於月檔。
+
+### Arguments
+
+| 引數 | 須為 |
+|---|---|
+| `endpoint` | `http` 或 `https` 網址：日檔所在之資料夾(其下為 `<symbol>/<symbol>-metrics-<YYYY-MM-DD>.zip`；路徑末尾之 `/` 可有可無；查詢字串照送，`#` 以後不送) |
+| `symbol` | 單一資料夾名(組成網址之一段；規則同 `name`；以 `encodeURIComponent` 編碼)；大小寫須同交易所(資料檔之路徑分大小寫) |
+| `timeStart`、`timeEnd` | 同資金費率 |
+| `name`、`type` | 單一資料夾名(同資金費率) |
+| `readMetrics` 之 `fdData` | 非空字串且不含 NUL |
+| `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
+| `records` | 一般物件之陣列，各含 `timeMs`(安全整數或數字字串；各筆相異)，六欄為有限數或 `undefined`、`null`(無值) |
+
+引數無效、`opt` 不是一般物件、`downloadMetrics`、`saveMetrics`、`syncMetrics` 給了 `opt.proxy`，或 `timeZone`、`dayStart`、`fdData`、`aggregateFrom` 無效者，於任何請求、建夾、寫檔**之前**拒絕(訊息與時機同資金費率)。
+
+### Options
+
+同資金費率之選項(`timeZone`、`dayStart`、`fdData`、`aggregateFrom`、`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`timeSyncInterval`、`useShowLog`、`debug`、`funLog`；適用之函數依資金費率之對應者)，差異如下：
+
+| 選項 | 預設 | 適用 | 意義 | 給了而無效 |
+|---|---|---|---|---|
+| `timeRequestGap` | 100 | `downloadMetrics`、`saveMetrics`、`syncMetrics` | 前一次請求結束至下一次送出之最少毫秒數(0 ~ 2147483647；0 為不排隊) | 改用預設 |
+| `limit` | — | 不適用 | 每日一檔，無分頁 | — |
+
+### Behaviour
+
+- **逐日請求**：請求之日為 `timeStart` 所在之 UTC 日至 `timeEnd` 所在之 UTC 日，但不晚於現在之前一個 UTC 日(當日之檔於日後才發布，不請求)；每日一個 `GET`(不另帶查詢參數)；回傳只取時刻在 `[timeStart, timeEnd]` 內者。
+- **無檔(HTTP 404)**：該日略過、不重試、不算失敗(`saveMetrics` 列於 `missingDays`)；請求之日皆無檔時印一行 `no metrics file for symbol[...] days[...] from[...] to[...]`(交易對、端點有誤，或尚未發布)。
+- **不合格之檔與重試**：HTTP 2xx 而 zip 不合格(非 zip、截斷、CRC 不符、多個項目、加密、解壓後超過 8 MiB)或 CSV 不合格(缺欄、欄數不符、時刻不在該日、交易對不符、數值非十進位、同一時刻之兩列內容不同)為 `invalidResponse`：重試，每次嘗試各印一行 `invalid metrics file for symbol[...] day[...] reason[...]`(`reason` 為 `zip`、`header`、`row`、`time`、`symbol`、`value`、`conflict`)。內容相同之重複列只留一列，各列依時刻排列，表頭之欄序不拘、多餘之欄略過。重試、逾時、418、429、403 之處置同 K 線；第一個失敗之日即停止本次執行，並印 `can not get metrics-data for symbol[...] kind[...] status[...] code[...] attempts[...] day[...]`。
+- **頻率**：同一行程之全部 metrics 請求(含重試與同時進行之各次呼叫)排隊逐一送出，每次距前一次請求結束至少 `timeRequestGap` 毫秒；與資金費率之佇列分開(資金費率之 3500 毫秒不套用)。公開資料檔為 CDN 之靜態檔，未見官方之頻率限額。全期(2020-09 起約 2,300 日)之首次下載約 2,300 個請求。
+- **檔案**：`saveMetrics` 寫至 `<fdData>/<name>/<type>/metrics/`，每月(`timeZone` 之 1 日 00:00 起)一檔 `YYYYMM01000000.csv`，每列 `time, timeMs, sum_open_interest, sum_open_interest_value, count_toptrader_long_short_ratio, sum_toptrader_long_short_ratio, count_long_short_ratio, sum_taker_long_short_vol_ratio`(以 `, ` 分隔；數值為交易所之原字串，空值為空欄)。`metrics` 不是週期鍵，故不與 K 線、資金費率共用資料夾。以寫暫存檔再改名之方式寫入。
+- **續抓**：自最新之合格月檔之末筆時刻起(含；其所在之 UTC 日之檔重新請求)，沒有合格之月檔時自 `dayStart` 之 00:00 起，至現在之前一個 UTC 日。新快照併入所屬月份之檔(寫入前再讀一次，只加其中所沒有之時刻)；沒有新快照之月份不重寫。某日失敗時，其前之各日照存，`complete` 為 `false`，`failed` 為 `[{ ts, te, kind, httpStatus, code, attempts, day }]`(寫檔失敗為 `kind: 'saveError'`、`day: null`，其後之月份不寫)，下次執行續抓。
+- **檔案檢查與重置**：同資金費率(每列 8 欄、時刻嚴格遞增且在該月之內、首末列之時間字串與 `timeZone` 相符、至多 8 MiB；比最新合格月檔新之不合格檔重抓覆寫，較舊者 `readMetrics` 讀到即拋錯)。
+- **彙整**：各根之界線同以相同之 `interval`、`timeZone`、`aggregateFrom`、`dayStart` 所存之 K 線(與 `aggregateFunding` 同一判定)。各欄取根內該欄有值之快照中時刻最晚者(某欄於根內皆無值為 `null`)；`count` 為根內之快照數，`timeLastMs` 為根內最晚之快照時刻。`create_time` 等於根之結束時刻者屬下一根，故各根之值不含該根結束以後之資訊；最新之根可能未滿(以 `count`、`timeLastMs` 判斷)。
+
+### Known limitations
+
+- 續抓只往後：起點越過之無檔之日(其後之日已取得)不再請求，交易所事後補發者不會補回；交易所事後改寫已存之日檔不會被偵測。
+- 已下架或打錯之交易對，每次執行皆自末筆(或 `dayStart`)逐日請求至前一日(皆 404)。
+- 不驗證交易所另附之 `.CHECKSUM`(sha256)；以 zip 內之 CRC32 與長度檢查完整性。
+- 不使用 REST 端點(`/futures/data/openInterestHist` 等；只有近 30 日，且帳戶多空比與資料檔之值不相同)，故最新之資料約晚 1 日。
+- 請求之頻率控制只在單一行程內有效；不同行程同時對同一資料夾呼叫 `saveMetrics` 彼此不上鎖。
+- `readMetrics` 一次讀入全部月檔(2020-09 起約 66 萬筆)，不提供期間篩選；需要部分期間者讀入後自行篩選。
+- `aggregateMetrics` 只提供「根內最晚有值之快照」一種彙整(狀態量之收盤值)；平均、首筆、高低，以及吃單比依量加權之彙整未提供。
+- `saveMetrics` 之首次全期下載，全部日檔之列於取完後才寫入月檔(中途失敗時已取得之日仍照存)。
 
 ## Premium index
 

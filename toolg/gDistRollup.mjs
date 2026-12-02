@@ -17,10 +17,12 @@ rollupFiles({
     globals: {
         'path': 'path',
         'fs': 'fs',
+        'zlib': 'zlib',
     },
     external: [
         'path',
         'fs',
+        'zlib',
     ],
 })
 

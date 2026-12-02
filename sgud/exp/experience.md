@@ -2,6 +2,22 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.過長時抽出舊者為`experience_<年月日>.md`,並於本檔註明何時抽出.
 
+## 月檔存檔之收斂(2026-12-02,Gitea #270修正輪,W33)
+
+- **收斂之切法**:資金費率與metrics之月檔存檔(檢查流程、續抓之掃描、併入、原子寫入、寫檔失敗即停、不合格月檔之刪除、讀取)全部移入`src/monthStore.mjs`,差異只以`store`傳入(欄數、上限、其餘欄之`parseRow`、識別鍵`keyOf`/`keyOfNew`、`formatLine`、`toRecord`).順序規則統一為「毫秒不遞減且同一毫秒之識別鍵相異」:資金費率之識別鍵為時刻加費率種類(原為同一毫秒之費率種類集合,`fundingKey`於檔內之字串上為單射,故等價);metrics之識別鍵為時刻,即原之嚴格遞增.`failed`項之形狀(`page`/`day`)留在呼叫端組成,共用函數只回`saveError`與`saveErrorMs`,`failed`之先後(取得失敗在前、寫檔失敗在後)與console之先後不變.
+- **資金費率對拍之修改時間**:兩版於不同之真實時刻寫檔,修改時間之值不可比;改為每步前把各檔之修改時間設為固定之舊時刻,步後比對「本步是否寫入」(`test/tools/parityFunding.mjs`).寫檔失敗以「把下一月之月檔路徑先建成資料夾」決定性重現(改名至資料夾於Windows為`EPERM`),錯誤物件之訊息含路徑,以各版之根換為`<ROOT>`後比對.
+- **對拍之「0處差異」先看分支記號**:工具另列10個記號(分頁、某頁失敗、saveError、較新之不合格月檔被刪、CRLF之月檔被重寫、無新筆之月不寫、readFunding拋錯、syncFunding一輪、彙整有根、等待),缺一即離開碼3;再以9項`--mutate`(多寫一檔、少一檔、改一個數字、多印一行、回傳多一鍵、多查詢參數、多標頭、多寫一次未改內容之檔、多等待一次)驗工具本身皆判有差異.
+- **草案未把`zlib`列入建置之`external`**:rollup只警告`"zlib" ... could not be resolved – treating it as an external dependency`並猜`globals`為`zlib`,產物照常(147,531位元組);明列後警告消失、產物相同大小.
+
+## 幣安公開資料檔之metrics(2026-12-02,公開資料檔與公開REST端點實測)
+
+- **資料檔之實況**(BTCUSDT 2020-09-01~2026-07-31之2,160檔、ETHUSDT 2021-12-01~2026-07-31之1,704檔與2026-11之數檔):每檔一個zip、恰一個項目(`<SYMBOL>-metrics-<日>.csv`)、方式deflate、CRC皆合;表頭皆同(8欄);空值有`""`與空欄兩種寫法(大戶兩欄於2021-12-31~2022-12-13之間有315日整日皆空,兩交易對之日期相同);`0`寫為`0E-8`(Java之BigDecimal),只收不帶指數之十進位者會使這些檔整檔不合格;小數1~16位;BTCUSDT 2020-09-01~2021-05-21之263檔有重複列(237檔每列兩次,其餘重複8~287列;內容皆同);2024-03-04以後約600檔未排序(2024-03-04~2025-08-15連續530日,其後零星;兩交易對相同);部分日缺列(1~162列);未見同時刻而值不同、日外之列、非5分格點.
+- **無檔為HTTP 404**(CloudFront之XML);上市前(BTCUSDT 2020-08-31、ETHUSDT 2021-12-01以前)與當日;2026-11-30之檔之`Last-Modified`為2026-12-01 07:20 UTC.無月檔(`monthly/metrics`回404).另有`<檔>.CHECKSUM`(sha256).列目錄之API在另一主機(網頁以JS呼叫),本套件不用.
+- **`Date.parse`會進位不存在之日期**:`2024-02-30T00:10:00Z`為03-01、`2024-02-29T24:00:00Z`為03-01之00:00,落在03-01之日檔之範圍內;故`create_time`除格式與日內外,須以`toISOString`往返比對.
+- **與REST之對照**(2026-11-30 00:00 UTC之BTCUSDT):持倉量與持倉價值與`openInterestHist`數值相同(資料檔之小數位數較多);`sum_toptrader_long_short_ratio`近於`topLongShortPositionRatio`(四捨五入至4位);`count_toptrader_long_short_ratio`(3.74084999對3.7416)與`count_long_short_ratio`(3.25393239對3.2535)與REST之帳戶多空比不相同;吃單比同`takerlongshortRatio`時刻為`create_time`前5分鐘者,即5分K線`[create_time−5分, create_time)`之主動買量與賣量之比(以K線之`taker buy base`驗).故`create_time`為快照之時刻,彙整取`[開始, 結束)`內者不含根結束以後之資訊.REST只有近30日,且與資料檔不逐位相同,不宜混用.
+- **zip以Node內建解壓即可**:中央目錄→本機標頭→`inflateRawSync`(以`maxOutputLength`限制輸出)→長度與CRC32;wsemi無zip與CRC之函數(2026-12-02查`src/`).儲存方式之「壓縮前後同長」檢查與ZIP64標記(0xFFFFFFFF)之檢查,皆被其後之範圍、上限與長度檢查涵蓋(變異存活且無可觀察之差異),已刪.
+- **一次性之實證工具**(不入庫,做法):以修改版之`parseMetricsZip`解析既有之全部日檔,與另以`zlib`獨立解壓所數之相異`create_time`比對列數,3,864檔0差異.
+
 ## 改用wsemi 1.9.91之共用函數(2026-12-01,第789項)
 
 - **opt本身之判定放在入口之`getReader`,不只靠`rd.strict`自動拒**:資金費率函數與`readFdData`之第一個嚴格鍵即會拒非一般物件之opt(變異「`readFunding`不經`getReader`」存活,訊息逐字相同),但`downloadData`(只有`opt.proxy`)與`getIntervalPlan`(其餘之鍵以`get`讀)沒有先於副作用之嚴格讀取,拿掉入口判定即放行(變異M12、M13被殺);且`opt.proxy`以`rd.status`判定,opt非一般物件時`status`恆為`'absent'`,須先判opt本身.

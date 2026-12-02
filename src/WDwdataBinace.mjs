@@ -7,6 +7,10 @@ import downloadFunding from './downloadFunding.mjs'
 import saveFunding, { readFunding } from './saveFunding.mjs'
 import syncFunding from './syncFunding.mjs'
 import aggregateFunding from './aggregateFunding.mjs'
+import downloadMetrics from './downloadMetrics.mjs'
+import saveMetrics, { readMetrics } from './saveMetrics.mjs'
+import syncMetrics from './syncMetrics.mjs'
+import aggregateMetrics from './aggregateMetrics.mjs'
 
 
 let WDwdataBinace = () => {
@@ -21,6 +25,11 @@ let WDwdataBinace = () => {
         syncFunding,
         readFunding,
         aggregateFunding,
+        downloadMetrics,
+        saveMetrics,
+        syncMetrics,
+        readMetrics,
+        aggregateMetrics,
     }
     return r
 }

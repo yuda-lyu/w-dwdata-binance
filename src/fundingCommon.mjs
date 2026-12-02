@@ -82,14 +82,15 @@ let FUNDING_OPTS = [
 ]
 
 /**
- * 讀取資金費率函數之執行參數(內部使用)：undefined與null視為未給，給了而無效改用預設、不拋錯(opt.debug為true時另輸出警告，出口為opt.funLog或console.warn，警告不含傳入之值)；整數類以wsemi之rd.int讀取(iseint判定，數字字串轉為數值，-0以0計)。
+ * 讀取資金費率函數(與公開資料檔之metrics函數)之執行參數(內部使用)：undefined與null視為未給，給了而無效改用預設、不拋錯(opt.debug為true時另輸出警告，出口為opt.funLog或console.warn，警告不含傳入之值)；整數類以wsemi之rd.int讀取(iseint判定，數字字串轉為數值，-0以0計)。
  *
  * @function readRunOpts
  * @param {String} fn - 函數名(決定是否讀timeSyncInterval)
  * @param {Function} rd - 該函數於入口以getReader(或getNetReader)取得之讀取函數(其tag為'w-dwdata-binance <函數名>'，用於警告)
- * @returns {Object} 回傳物件 { fo, fu, useShowLog, timeSyncInterval }，fo為{ retryTimes, timeRetry, timeRetryMax, timeRequest }，fu為{ limit, timeRequestGap }，timeSyncInterval僅fn為'syncFunding'時讀取(否則undefined)
+ * @param {Array} [extraOpts=FUNDING_OPTS] - 特有之請求選項 [名稱, 預設, iseint之範圍]；未給為資金費率之FUNDING_OPTS(limit、timeRequestGap)
+ * @returns {Object} 回傳物件 { fo, fu, useShowLog, timeSyncInterval }，fo為{ retryTimes, timeRetry, timeRetryMax, timeRequest }，fu為extraOpts各鍵之值(資金費率為{ limit, timeRequestGap })，timeSyncInterval僅fn為'syncFunding'或'syncMetrics'時讀取(否則undefined)
  */
-let readRunOpts = (fn, rd) => {
+let readRunOpts = (fn, rd, extraOpts = FUNDING_OPTS) => {
 
     //fo, 重試與逾時(預設與範圍同K線之FETCH_OPTS; netFailTimes為分段之停止條件, 資金費率任一頁失敗即停, 不適用)
     let fo = {}
@@ -101,7 +102,7 @@ let readRunOpts = (fn, rd) => {
 
     //fu
     let fu = {}
-    for (let [k, def, spec] of FUNDING_OPTS) {
+    for (let [k, def, spec] of extraOpts) {
         fu[k] = rd.int(k, def, spec, DESC_OPTS[k])
     }
 
@@ -110,7 +111,7 @@ let readRunOpts = (fn, rd) => {
 
     //timeSyncInterval, 判定同syncData(超過計時器上限者setInterval會改以1毫秒觸發, 故視為無效)
     let timeSyncInterval
-    if (fn === 'syncFunding') {
+    if (fn === 'syncFunding' || fn === 'syncMetrics') {
         timeSyncInterval = readTimeSyncInterval(rd)
     }
 

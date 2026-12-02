@@ -19,6 +19,36 @@ ot.extend(timezone)
 let mod = (x, m) => ((x % m) + m) % m
 
 
+/**
+ * 依週期鍵與opt(timeZone、aggregateFrom、dayStart)取各根之界線(內部使用；aggregateFunding與aggregateMetrics共用之單一判定)：界線與同一組 interval、opt 之 saveData 之K線相同(見getIntervalPlan)——直接下載者以交易所之UTC格線(1week開於週一UTC 00:00)，合併者以timeZone(固定偏移)之界線，相位同aggregateData。
+ * 讀取順序：dayStart、timeZone、aggregateFrom(皆決定資料口徑，給了而無效即拋)，再以getIntervalPlan檢查週期鍵與取得方式。
+ *
+ * @function readBarGrid
+ * @param {Function} rd - 呼叫端於入口以getReader取得之讀取函數
+ * @param {String} interval - 週期鍵
+ * @returns {Object} 回傳物件 { timeZone, step, phase, originOf }，step為每根毫秒數，phase為相位毫秒，originOf(ms)為時刻ms所屬之根之開始毫秒
+ */
+let readBarGrid = (rd, interval) => {
+    let dayStart = readDayStart(rd)
+    let timeZone = readTimeZone(rd, dayStart)
+    let aggregateFrom = rd.strict('aggregateFrom', undefined, () => true, 'one of auto, none or an interval key') //值之判定由getIntervalPlan(訊息列出全部週期鍵); 此處只讀一次, 讀取拋錯即拋
+
+    //plan, 各根之界線(週期鍵、aggregateFrom無效即拋; 合併者之時區須為固定偏移)
+    let plan = getIntervalPlan(interval, { aggregateFrom, timeZone, dayStart })
+
+    //step, phase, 各根之起點為 phase 加 step 之整數倍(直接下載: UTC格線加錨點; 合併: 時區之界線, 同aggregateData)
+    let step = plan.dataSec * 1000
+    let phase = get(ANCHOR_SEC, interval, 0) * 1000 - (plan.mode === 'aggregate' ? plan.utcOffset * 60 * 1000 : 0)
+
+    return {
+        timeZone,
+        step,
+        phase,
+        originOf: (ms) => ms - mod(ms - phase, step),
+    }
+}
+
+
 //snapRecords, 檢測各筆並取出轉換後之值(每欄只讀一次): 各筆須為一般物件(wsemi isPlainObj: 原型為Object.prototype或null; 陣列、類別實例、Map、Date、已撤銷之Proxy皆非), timeMs為安全整數(數字或數字字串), rateText為十進位數字字串
 let snapRecords = (records) => {
     if (!Array.isArray(records)) {
@@ -74,26 +104,17 @@ let snapRecords = (records) => {
  */
 let aggregateFunding = (records, interval, opt = {}) => {
 
-    //check, opt本身與決定各根界線之選項(給了而無效即拋)
+    //check, opt本身與決定各根界線之選項(給了而無效即拋), 各根之界線(見readBarGrid)
     let rd = getReader('aggregateFunding', opt)
-    let dayStart = readDayStart(rd)
-    let timeZone = readTimeZone(rd, dayStart)
-    let aggregateFrom = rd.strict('aggregateFrom', undefined, () => true, 'one of auto, none or an interval key') //值之判定由getIntervalPlan(訊息列出全部週期鍵); 此處只讀一次, 讀取拋錯即拋
-
-    //plan, 各根之界線(週期鍵、aggregateFrom無效即拋; 合併者之時區須為固定偏移)
-    let plan = getIntervalPlan(interval, { aggregateFrom, timeZone, dayStart })
+    let { timeZone, originOf } = readBarGrid(rd, interval)
 
     //rs
     let rs = snapRecords(records)
 
-    //step, phase, 各根之起點為 phase 加 step 之整數倍(直接下載: UTC格線加錨點; 合併: 時區之界線, 同aggregateData)
-    let step = plan.dataSec * 1000
-    let phase = get(ANCHOR_SEC, interval, 0) * 1000 - (plan.mode === 'aggregate' ? plan.utcOffset * 60 * 1000 : 0)
-
     //bars
     let bars = new Map()
     for (let v of rs) {
-        let o = v.timeMs - mod(v.timeMs - phase, step)
+        let o = originOf(v.timeMs)
         if (!bars.has(o)) {
             bars.set(o, [])
         }
@@ -113,4 +134,5 @@ let aggregateFunding = (records, interval, opt = {}) => {
 }
 
 
+export { readBarGrid }
 export default aggregateFunding

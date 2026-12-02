@@ -33,8 +33,20 @@
 | HTTP以Node內建`fetch`送出(移除`axios`依賴;查詢字串、標頭、帳密、轉址、回應解析、錯誤代碼) | 已完成(1.0.82) | W24 | `api-http`(H1~H8)、`api-requestKlines`;手動對拍`test/tools/parityHttp.mjs`、`parity.mjs --allow-client-headers` |
 | `opt`本身非一般物件即拒(K線函數與資金費率函數同一判定);`opt.proxy`給了即拒,代理改由執行環境(`NODE_USE_ENV_PROXY=1`) | 已完成(1.0.82);訊息改`invalid opt: must be a readable object`、判定改依`rd.opt`(第789項,未發布) | W25 | `api-entrances`(N7~N9)、`api-http`(H9)、`unit-funding`(U3c) |
 | console之請求網址經遮罩(`maskRequestUrl`:wsemi `maskDiagText`加本套件之查詢樣式,自組參數以外之查詢值與帳密遮為`***`) | 已完成(1.0.82) | W26 | `api-http`(H8、H10~H12) |
+| metrics之日檔(zip與CSV)之解析(`readZipSingle`、`parseMetricsZip`、`parseMetricsCsv`) | 已完成(Gitea #270,未發布) | W27 | `unit-metrics`(R1~R4) |
+| `downloadMetrics`(公開資料檔之逐日下載、404為無檔、不合格之檔重試、metrics佇列之節制) | 已完成(Gitea #270,未發布) | W28 | `unit-metrics`(R5、R6)、`api-metrics`(M1~M5) |
+| `saveMetrics`(月檔落檔、自末列續抓、`missingDays`、不合格月檔之處置) | 已完成(Gitea #270,未發布) | W29、W33 | `unit-metrics`(R7)、`api-metrics`(M6~M10) |
+| `readMetrics`、`syncMetrics`、`WDwdataBinace()`之掛出 | 已完成(Gitea #270,未發布);`timeSyncInterval`預設60000(同W11) | W30 | `unit-metrics`(R12)、`unit-intervals`(I9)、`api-metrics`(M11、M12)、`api-entrances`(N5、N9) |
+| `aggregateMetrics`(依週期彙整:各欄為根內最晚有值者,界線同K線,與`aggregateFunding`共用`readBarGrid`) | 已完成(Gitea #270,未發布) | W31、W21 | `unit-metrics`(R8~R10)、`api-metrics`(M13) |
+| metrics函數之參數檢測(`symbol`為組成網址之一段) | 已完成(Gitea #270,未發布) | W32 | `unit-metrics`(R10、R11)、`api-entrances`(N1~N3、N7~N9) |
+| 月檔存檔之單一實作(`src/monthStore.mjs`;資金費率與metrics以`store`參數共用;資金費率之行為逐位不變) | 已完成(Gitea #270,未發布) | W33、W19、W29 | `unit-monthStore`(MS1~MS4)、兩呼叫端之測試(`unit-funding`、`api-funding`、`unit-metrics`、`api-metrics` M10c);對拍`test/tools/parityFunding.mjs`(手動) |
 
 ## 最近一次驗證
+
+- 2026-12-02(Gitea #270修正輪:metrics五函數與月檔存檔之收斂W27~W33;版本仍為1.0.86,未發布、`dist/`與`docs/`未重產):全套`npm test` 290案綠(1.0.86之256案加`unit-metrics` 12、`api-metrics` 14、`unit-monthStore` 8),同一指令共5次皆綠;改動與新增之7檔(`unit-monthStore`、`unit-metrics`、`api-metrics`、`unit-funding`、`api-funding`、`api-entrances`、`unit-intervals`)連跑20次各100案綠;另一工作目錄之複本(src與test)再跑全套290案綠;eslint(`--ext .mjs src test g-*.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定(含`zlib`)建置至`./tmp`之UMD(147,531位元組)於Node載入,掛出15個函數,metrics之讀取與彙整可用.
+- 同輪對拍(基準為收斂前、metrics前之1.0.86之`src`):`test/tools/parityFunding.mjs`全矩陣(4時區×2種時鐘)96步、請求392次、等待359次、檔592個、console 156列,0處差異,分支記號10/10(工具先以9項`--mutate`驗過皆判有差異);`test/tools/parity.mjs`(K線)全矩陣182案、2,366步、請求11,444次、檔44,237個、console 6,602列,0處差異(`--quick --mutate query`判99處差異).
+- 同輪修前紅(改動後之`test/`置於1.0.86之`src`):248案綠、9紅(`api-entrances` N1、N2、N3、N5、N7、N8、N9與`unit-intervals` I9為`saveMetrics is not a function`等;`unit-metrics`、`api-metrics`、`unit-monthStore`為新模組不存在而載入失敗).變異41項(`monthStore.mjs`之共用函數18、兩個`store`與兩呼叫端之接線13、草案之zip/CSV/逐日下載/空參數之網址/彙整/界線10)全數被殺;首輪存活2項(刪除前重讀之防護、metrics於未取完時傳入完成)經補`unit-monthStore` MS3與`api-metrics` M10c後被殺.
+- 同輪連網抽驗(公開資料檔,共11個請求):BTCUSDT 2020-09-01(576列、相異288)、2021-05-22(`0E-8` 20處、空欄10列)、2022-11-08(`""` 576處)、2025-06-01(未排序)、2024-01-01(首筆同README)皆合格且列數同獨立計數;`.CHECKSUM`與zip之sha256相同;上市前之日與月檔回404;`saveMetrics`自2日前起取2日576列、再跑只請求1日且不寫.
 
 - 2026-12-01(第789項,改用wsemi 1.9.91之共用函數;wsemi升為1.9.91,版本仍為1.0.82,未發布、`dist/`與`docs/`未重產):全套`npm test`同一指令256案綠連跑5次(各約1分);改動之4檔(`unit-checkPaths`、`unit-funding`、`api-entrances`、`api-funding`)連跑20次各61案綠;`npm pack`解開之目錄為工作目錄再跑全套256案綠;eslint(`--ext .mjs src test g-*.mjs`)0錯,`jsdoc -c .jsdoc`(輸出至`./tmp`)無error;以`gDistRollup`同一設定建置至`./tmp`之UMD(137,514位元組)可載入且新訊息與`src`相同.
 - 同輪修前紅(改動之4檔對HEAD之`src`):13案紅(行為紅9:路徑一段之訊息P1、P3、P5b、N1,opt之訊息U7b、F7、F13b、N7,`records`之類別實例U8b;介面紅4:新匯出`getReader`、`readFdData`不存在之P5、U3、U3b、U3c),48案綠;繼承之`fdData`、`timeZone`與`records`之類別實例另以探測對照(修前讀到繼承值、收類別實例).變異16項15項被殺,1項存活為等價(`readFunding`不經`getReader`仍由`rd.strict`拒,訊息逐字相同);`rd.int`與自寫之整數讀取以16萬案對拍0差異.
@@ -59,9 +71,10 @@
 
 ## 已知缺口與待辦
 
+- metrics(W27~W33;Gitea #270,版本未改(1.0.86)、未發布、`dist/`與`docs/`未重產):起點越過之404之日不再請求(交易所事後補發不補回;回傳之`missingDays`可見);已下架或打錯之交易對每輪自末列逐日請求至前一日;不驗交易所另附之`.CHECKSUM`(以zip之CRC32與長度);不用REST(近30日)補最新一日(最新資料約晚1日);`readMetrics`一次讀入全部月檔(2020-09起約66萬筆,未提供期間篩選);`aggregateMetrics`只提供「根內最晚有值者」一種(平均、首筆、吃單比之量加權等未做;最新之根可能未滿,以`count`、`timeLastMs`判斷);`saveMetrics`首次全期下載時全部日檔之列先留在記憶體至取完才寫(約66萬列,未實測記憶體量);同一資料夾之跨行程同時寫入未上鎖(同資金費率).
 - 第789項(改用wsemi 1.9.91之共用函數):版本未改(1.0.82)、未發布、`dist/`與`docs/`未重產.資金費率(W17~W22)、路徑參數與同步間隔(W23、W11)、fetch與opt(W24~W26)已隨1.0.82於2026-11-30發布(以`npm pack`之`src/`核對).
 - K線函數(`downloadData`、`saveData`、`syncData`、`getIntervalPlan`)除`opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`外之鍵仍以lodash`get`讀:繼承之鍵亦讀、同一鍵於各層可讀多次、存取器拋錯時原錯誤外拋(`getIntervalPlan`之`aggregateFrom`等);`timeZone`非字串、`dayStart`無效靜默改用預設(既有,W22末條).全面改經`rd`屬另案(未做).
-- `gaps.mjs`之紀錄檔與`saveFunding.mjs`之月檔以自寫之「寫暫存檔再改名」寫入;wsemi 1.9.91之`fsWriteTextAtomic`(獨佔建立暫存檔、改名前核對身分、忙碌碼重試)是否可替換未評估(第789項範圍外).
+- `gaps.mjs`之紀錄檔與`monthStore.mjs`之月檔(資金費率與metrics)以自寫之「寫暫存檔再改名」寫入;wsemi 1.9.91之`fsWriteTextAtomic`(獨佔建立暫存檔、改名前核對身分、忙碌碼重試)是否可替換未評估(第789項範圍外).
 - 資金費率:只往後續抓——只刪中間之月檔不會被補回;交易所事後補登或改寫早於已存末筆之筆不會被偵測;較舊之不合格月檔`saveFunding`不檢查(`readFunding`讀到即拋,處置為刪除該檔及其後之全部月檔).
 - 資金費率:頻率節制只限同一行程;同一資料夾之跨行程同時寫入未上鎖(同一行程內以寫入前重讀併入避免遺漏).
 - 資金費率:`downloadFunding`任一頁失敗即回`undefined`(要部分結果者用`saveFunding`);`aggregateFunding`只列有結算之根;公開檔案庫之月檔(無標記價格)未納入.

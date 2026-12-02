@@ -10,8 +10,8 @@
 import fs from 'fs'
 import path from 'path'
 import http from 'http'
-import crypto from 'crypto'
 import { pathToFileURL } from 'url'
+import { RealDate, makeFakeClock, makeCapture, sha, listFiles } from './parityKit.mjs'
 
 
 let args = process.argv.slice(2)
@@ -41,38 +41,8 @@ let root = path.resolve('./tmp/parity')
 
 
 //假時鐘: 取代全域 Date(無參數之 new Date() 與 Date.now() 取注入之時刻; step 非 0 時每讀一次前進 step 毫秒)
-//HTTP用戶端內部之讀取(內建fetch收完回應時之計時等)不前進: 兩版所用之用戶端不同時其讀取次數不同, 非套件之行為
-let RealDate = globalThis.Date
-let clock = { now: 0, step: 0 }
-let reClientFrame = /node:internal\/deps\/undici\/|[\\/]node_modules[\\/](axios|follow-redirects)[\\/]/
-let clientReads = 0
-let readNow = () => {
-    let v = clock.now
-    if (clock.step === 0) {
-        return v
-    }
-    let frame = String(new Error().stack).split('\n').slice(1).find((s) => s.indexOf('parity.mjs') < 0) || ''
-    if (reClientFrame.test(frame)) {
-        clientReads++
-        return v
-    }
-    clock.now += clock.step
-    return v
-}
-class FakeDate extends RealDate {
-    constructor(...a) {
-        if (a.length === 0) {
-            super(readNow())
-        }
-        else {
-            super(...a)
-        }
-    }
-
-    static now() {
-        return readNow()
-    }
-}
+//HTTP用戶端內部之讀取(內建fetch收完回應時之計時等)不前進: 兩版所用之用戶端不同時其讀取次數不同, 非套件之行為(見parityKit.mjs之makeFakeClock)
+let { clock, FakeDate, stats } = makeFakeClock(/node:internal\/deps\/undici\/|[\\/]node_modules[\\/](axios|follow-redirects)[\\/]/)
 
 
 //假交易所: 各根依開盤毫秒導出(逐根相異); 不缺根(自 1970 起每一格皆有, 含仍在形成之根); 每次請求至多 limit 根
@@ -106,18 +76,7 @@ let setTimeoutReal = globalThis.setTimeout
 globalThis.setTimeout = (fn, ms, ...a) => setTimeoutReal(fn, ms === 100 ? 0 : ms, ...a)
 
 //console 擷取(不輸出)
-let logs = []
-let consoleReal = { log: console.log, warn: console.warn, error: console.error }
-let capture = () => {
-    for (let k of ['log', 'warn', 'error']) {
-        console[k] = (...a) => {
-            logs.push(`${k}: ${a.map((v) => (v instanceof Error ? `${v.name}: ${v.message}` : typeof v === 'string' ? v : JSON.stringify(v))).join(' ')}`)
-        }
-    }
-}
-let uncapture = () => {
-    Object.assign(console, consoleReal)
-}
+let cap = makeCapture()
 
 
 let load = async (src) => {
@@ -131,29 +90,6 @@ let sides = [
     { name: 'base', mod: await load(baseSrc) },
     { name: 'new', mod: await load(newSrc) },
 ]
-
-let sha = (s) => crypto.createHash('sha1').update(s).digest('hex')
-
-//listFiles, 資料夾樹內之檔案(絕對路徑, 排序)
-let listFiles = (fd) => {
-    let rs = []
-    let walk = (d) => {
-        if (!fs.existsSync(d)) {
-            return
-        }
-        for (let n of fs.readdirSync(d).sort()) {
-            let p = path.join(d, n)
-            if (fs.statSync(p).isDirectory()) {
-                walk(p)
-            }
-            else {
-                rs.push(p)
-            }
-        }
-    }
-    walk(fd)
-    return rs
-}
 
 //snapshot, 資料夾樹之檔名、大小、內容雜湊、修改時間(不含資料夾本身)
 let snapshot = (fd) => listFiles(fd).map((p) => {
@@ -275,9 +211,9 @@ let runBoth = async (cid, step, nowMs, cidDir, f) => {
     let out = []
     for (let s of sides) {
         reqLog = []
-        logs = []
+        cap.reset()
         clock.now = nowMs
-        capture()
+        cap.capture()
         if (s.name === 'new') {
             beforeNew()
         }
@@ -288,7 +224,7 @@ let runBoth = async (cid, step, nowMs, cidDir, f) => {
         catch (err) {
             result = { threw: String(err && err.message) }
         }
-        uncapture()
+        cap.uncapture()
         let fd = path.join(root, cidDir, s.name)
         if (s.name === 'new') {
             afterNew(fd, result)
@@ -296,7 +232,7 @@ let runBoth = async (cid, step, nowMs, cidDir, f) => {
         //console 與回傳中之絕對路徑(含各版自己之資料夾)換為 <ROOT>
         let fdRoot = path.join(root, cidDir, s.name)
         let rep = (v) => v.split(fdRoot).join('<ROOT>').split(fdRoot.replace(/\\/g, '/')).join('<ROOT>')
-        out.push({ reqs: reqLog.map((r) => ({ url: r.url, headers: r.headers })), logs: logs.map(rep), tree: snapshot(fd), result: norm(result, fd) })
+        out.push({ reqs: reqLog.map((r) => ({ url: r.url, headers: r.headers })), logs: cap.logs.map(rep), tree: snapshot(fd), result: norm(result, fd) })
     }
     compare(cid, step, out[0], out[1])
 }
@@ -362,7 +298,7 @@ console.log(`parity: 案 ${cases.length}(各含固定時鐘與前進式時鐘兩
 for (let d of diffs.slice(0, 20)) {
     console.log('  DIFF', d)
 }
-console.log(`HTTP用戶端內部讀取現在 ${clientReads} 次(前進式時鐘不前進)`)
+console.log(`HTTP用戶端內部讀取現在 ${stats.clientReads} 次(前進式時鐘不前進)`)
 console.log(`HTTP用戶端預設標頭之差異 ${headerDiffs.size} 種${allowClientHeaders ? '(未計入差異)' : ''}`)
 for (let [k, n] of [...headerDiffs.entries()].sort()) {
     console.log(`  HEADER ${k} | ${n} 次`)
