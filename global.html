@@ -1000,7 +1000,7 @@
                 </td>
             
 
-            <td class="description last"><p>抓取起始日(供檢查期間內之偏移)</p></td>
+            <td class="description last"><p>抓取起始日(其00:00依timeZone不早於1970-01-01T00:00:00Z；供檢查期間內之偏移)</p></td>
         </tr>
 
     
@@ -1406,7 +1406,7 @@ create_time為快照之時刻(主動買賣量比為[create_time−5分, create_t
                 </td>
             
 
-            <td class="description last"><p>抓取起始日(供檢查期間內之偏移)</p></td>
+            <td class="description last"><p>抓取起始日(其00:00依timeZone不早於1970-01-01T00:00:00Z；供檢查期間內之偏移)</p></td>
         </tr>
 
     
@@ -1685,7 +1685,7 @@ have內之根清除紀錄(取得數據即清零，含已標註者)；expected內
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>判斷分段檔內容是否完整，供saveData決定是否重抓。
-完整須同時滿足：有內容、末列可解析、筆數等於分段應有筆數、檔案修改時間不早於末列名目收棒時刻加寬限。
+完整須同時滿足：有內容、末列可解析(開始與結束時間為存在之日期時刻'YYYY-MM-DDTHH:mm:ss')、筆數等於分段應有筆數、檔案修改時間不早於末列名目收棒時刻加寬限。
 末列名目收棒時刻為末列開始時間加每筆時長，不採用檔內結束時間欄，因幣安於停機時段之歷史K線結束時間本即早於名目收棒。
 檔案修改時間由saveData於寫檔後設為送出請求前之時刻，作為資料擷取時刻之保守下界；幣安於名目收棒後仍可能短暫回傳非定稿值，故須再加寬限。</p></li></ul></dd>
     
@@ -1693,7 +1693,7 @@ have內之根清除紀錄(取得數據即清零，含已標註者)；expected內
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="checkDataComplete.mjs.html">checkDataComplete.mjs</a>, <a href="checkDataComplete.mjs.html#line26">line 26</a>
+        <a href="checkDataComplete.mjs.html">checkDataComplete.mjs</a>, <a href="checkDataComplete.mjs.html#line23">line 23</a>
     </li></ul></dd>
     
 
@@ -2706,7 +2706,7 @@ kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回�
                 </td>
             
 
-            <td class="description last"><p>開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'</p></td>
+            <td class="description last"><p>開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone)；不得早於1970-01-01T00:00:00Z(文字須帶四位數且1970以後之年份, 依時區換算之毫秒亦不得為負)，否則拒絕'invalid timeStart'</p></td>
         </tr>
 
     
@@ -2742,7 +2742,7 @@ kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回�
                 </td>
             
 
-            <td class="description last"><p>結束時間，格式為 'YYYY-MM-DDTHH:mm:ss'</p></td>
+            <td class="description last"><p>結束時間，格式與下限同timeStart，否則拒絕'invalid timeEnd'</p></td>
         </tr>
 
     
@@ -3820,7 +3820,7 @@ kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回�
                 </td>
             
 
-            <td class="description last"><p>開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，年份0100以後)</p></td>
+            <td class="description last"><p>開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，不早於1970-01-01T00:00:00Z)</p></td>
         </tr>
 
     
@@ -4757,7 +4757,7 @@ limit、timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、u
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line286">line 286</a>
+        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line290">line 290</a>
     </li></ul></dd>
     
 
@@ -4939,7 +4939,7 @@ limit、timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、u
                 </td>
             
 
-            <td class="description last"><p>開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，年份0100以後)</p></td>
+            <td class="description last"><p>開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，不早於1970-01-01T00:00:00Z)</p></td>
         </tr>
 
     
@@ -5511,7 +5511,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line327">line 327</a>
+        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line331">line 331</a>
     </li></ul></dd>
     
 
@@ -6232,7 +6232,7 @@ HTTP 404為該日無檔(交易所未提供、上市前或尚未發布)，列入m
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line170">line 170</a>
+        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line174">line 174</a>
     </li></ul></dd>
     
 
@@ -7732,7 +7732,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="intervals.mjs.html">intervals.mjs</a>, <a href="intervals.mjs.html#line184">line 184</a>
+        <a href="intervals.mjs.html">intervals.mjs</a>, <a href="intervals.mjs.html#line183">line 183</a>
     </li></ul></dd>
     
 
@@ -8025,7 +8025,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
                 </td>
             
 
-            <td class="description last"><p>抓取起始日，供檢查期間內之偏移與組資料夾名</p></td>
+            <td class="description last"><p>抓取起始日(其00:00依timeZone不早於1970-01-01T00:00:00Z，其餘用預設)，供檢查期間內之偏移與組資料夾名</p></td>
         </tr>
 
     
@@ -8102,7 +8102,7 @@ aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="intervals.mjs.html">intervals.mjs</a>, <a href="intervals.mjs.html#line25">line 25</a>
+        <a href="intervals.mjs.html">intervals.mjs</a>, <a href="intervals.mjs.html#line24">line 24</a>
     </li></ul></dd>
     
 
@@ -8216,7 +8216,7 @@ opt.proxy未給(undefined或null)照常；給了(任何值，含讀取拋錯)即
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line30">line 30</a>
+        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line38">line 38</a>
     </li></ul></dd>
     
 
@@ -8400,7 +8400,7 @@ opt.proxy未給(undefined或null)照常；給了(任何值，含讀取拋錯)即
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="intervals.mjs.html">intervals.mjs</a>, <a href="intervals.mjs.html#line123">line 123</a>
+        <a href="intervals.mjs.html">intervals.mjs</a>, <a href="intervals.mjs.html#line122">line 122</a>
     </li></ul></dd>
     
 
@@ -8550,7 +8550,7 @@ opt.proxy未給(undefined或null)照常；給了(任何值，含讀取拋錯)即
                 </td>
             
 
-            <td class="description last"><p>期間起始日</p></td>
+            <td class="description last"><p>期間起始日(存在之日期'YYYY-MM-DD'，且其00:00依timeZone不早於1970-01-01T00:00:00Z；其餘用預設)</p></td>
         </tr>
 
     
@@ -8620,7 +8620,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line13">line 13</a>
+        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line21">line 21</a>
     </li></ul></dd>
     
 
@@ -9669,7 +9669,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line147">line 147</a>
+        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line151">line 151</a>
     </li></ul></dd>
     
 
@@ -10779,7 +10779,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line60">line 60</a>
+        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line63">line 63</a>
     </li></ul></dd>
     
 
@@ -11194,7 +11194,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line129">line 129</a>
+        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line133">line 133</a>
     </li></ul></dd>
     
 
@@ -11400,7 +11400,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="monthStore.mjs.html">monthStore.mjs</a>, <a href="monthStore.mjs.html#line50">line 50</a>
+        <a href="monthStore.mjs.html">monthStore.mjs</a>, <a href="monthStore.mjs.html#line47">line 47</a>
     </li></ul></dd>
     
 
@@ -12414,7 +12414,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line49">line 49</a>
+        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line95">line 95</a>
     </li></ul></dd>
     
 
@@ -12983,7 +12983,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fundingCommon.mjs.html">fundingCommon.mjs</a>, <a href="fundingCommon.mjs.html#line84">line 84</a>
+        <a href="fundingCommon.mjs.html">fundingCommon.mjs</a>, <a href="fundingCommon.mjs.html#line98">line 98</a>
     </li></ul></dd>
     
 
@@ -13233,7 +13233,7 @@ opt本身：undefined與null視為未給；給了而非一般物件(陣列、函
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line74">line 74</a>
+        <a href="opts.mjs.html">opts.mjs</a>, <a href="opts.mjs.html#line120">line 120</a>
     </li></ul></dd>
     
 
@@ -14291,7 +14291,7 @@ name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="saveData.mjs.html">saveData.mjs</a>, <a href="saveData.mjs.html#line33">line 33</a>
+        <a href="saveData.mjs.html">saveData.mjs</a>, <a href="saveData.mjs.html#line32">line 32</a>
     </li></ul></dd>
     
 
@@ -14643,7 +14643,7 @@ name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、
                 </td>
             
 
-            <td class="description last"><p>抓取起始時間（ISO 格式）</p></td>
+            <td class="description last"><p>抓取起始時間（ISO 格式；存在之日期 YYYY-MM-DD，且其 00:00 依 timeZone 不早於 1970-01-01T00:00:00Z，其餘用預設）</p></td>
         </tr>
 
     
@@ -15758,7 +15758,7 @@ dayStart只決定首次之起點；變更timeZone時既有月檔之時間字串�
                 </td>
             
 
-            <td class="description last"><p>首次抓取之起始日(依timeZone之00:00)；已有合格之月檔者自其末筆續抓。決定資料口徑，給了而無效即拒絕</p></td>
+            <td class="description last"><p>首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)；已有合格之月檔者自其末筆續抓。決定資料口徑，給了而無效即拒絕</p></td>
         </tr>
 
     
@@ -16633,7 +16633,7 @@ limit、timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、u
                 </td>
             
 
-            <td class="description last"><p>首次抓取之起始日(依timeZone之00:00)；已有合格之月檔者自其末列續抓。決定資料口徑，給了而無效即拒絕</p></td>
+            <td class="description last"><p>首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)；已有合格之月檔者自其末列續抓。決定資料口徑，給了而無效即拒絕</p></td>
         </tr>
 
     
@@ -17110,7 +17110,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="monthStore.mjs.html">monthStore.mjs</a>, <a href="monthStore.mjs.html#line185">line 185</a>
+        <a href="monthStore.mjs.html">monthStore.mjs</a>, <a href="monthStore.mjs.html#line182">line 182</a>
     </li></ul></dd>
     
 
@@ -17415,7 +17415,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="syncData.mjs.html">syncData.mjs</a>, <a href="syncData.mjs.html#line22">line 22</a>
+        <a href="syncData.mjs.html">syncData.mjs</a>, <a href="syncData.mjs.html#line21">line 21</a>
     </li></ul></dd>
     
 
@@ -17731,7 +17731,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
                 </td>
             
 
-            <td class="description last"><p>抓取起始時間（ISO 格式）</p></td>
+            <td class="description last"><p>抓取起始時間（ISO 格式；存在之日期 YYYY-MM-DD，且其 00:00 依 timeZone 不早於 1970-01-01T00:00:00Z，其餘用預設）</p></td>
         </tr>
 
     
@@ -18919,7 +18919,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
                 </td>
             
 
-            <td class="description last"><p>首次抓取之起始日，透傳給saveFunding；給了而無效即拋</p></td>
+            <td class="description last"><p>首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)，透傳給saveFunding；給了而無效即拋</p></td>
         </tr>
 
     
@@ -19829,7 +19829,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
                 </td>
             
 
-            <td class="description last"><p>首次抓取之起始日，透傳給saveMetrics；給了而無效即拋</p></td>
+            <td class="description last"><p>首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)，透傳給saveMetrics；給了而無效即拋</p></td>
         </tr>
 
     
@@ -20525,7 +20525,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line265">line 265</a>
+        <a href="downloadMetrics.mjs.html">downloadMetrics.mjs</a>, <a href="downloadMetrics.mjs.html#line269">line 269</a>
     </li></ul></dd>
     
 
@@ -20758,7 +20758,7 @@ timeRequestGap、retryTimes、timeRetry、timeRetryMax、timeRequest、useShowLo
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 03 2026 14:58:43 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 04 2026 00:50:11 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
