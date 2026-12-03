@@ -190,6 +190,20 @@ describe('unit-checkDataComplete', function() {
         }
     })
 
+    it('U11c 末列之開始或結束時間為不存在之日期時刻時判不完整(invalidRow)', function() {
+        //第846項: 時間字串之存在判定改用wsemi之istime(舊版只比對字面, dayjs解析時會進位)
+        let base = mkCsv({ startMs: start4h, n: 47, dataSec: 14400 })
+        let row = (ts, te) => `${base}\n${ts}, 100.1, 100.9, 100.0, 100.5, 10, ${te}, 1000, 7, 5, 500`
+        let ok = '2026-09-29T20:00:00'
+        let end = '2026-09-29T23:59:59'
+        assert.deepStrictEqual(checkDataComplete(row(ok, end), { ...opt4h, mtimeMs: close4h + grace }), { complete: true, reason: '' }, '前提: 合格之末列')
+        for (let t of ['2026-09-31T20:00:00', '2026-02-29T20:00:00', '2026-13-01T20:00:00', '2026-09-29T24:00:00', '2026-09-29T20:60:00', '9999-99-99T99:99:99']) {
+            for (let c of [row(t, end), row(ok, t)]) {
+                assert.deepStrictEqual(checkDataComplete(c, { ...opt4h, mtimeMs: close4h + grace }), { complete: false, reason: 'invalidRow' }, t)
+            }
+        }
+    })
+
     it('U11b 列中有空欄時欄位不位移、判定正確', function() {
         //R07: 以split切割保留空欄位置
         let base = mkCsv({ startMs: start4h, n: 47, dataSec: 14400 })

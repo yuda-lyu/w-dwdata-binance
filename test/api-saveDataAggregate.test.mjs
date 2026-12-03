@@ -780,6 +780,100 @@ describe('api-saveDataAggregate', function() {
         assert.strictEqual(fs.existsSync(path.resolve(fdRoot, 'G17')), false)
     })
 
+    it('G18 opt.dayStart 早於 1970-01-01T00:00:00Z(文字之年份或 00:00 依 timeZone 換算)視為未給(用預設 2020-01-01): saveData(直接下載與合併)之請求、檔案、回傳與未給者逐位相同; syncData 寫入同一資料夾', async function() {
+        //規格: README〈Breaking changes〉: 時間下限 1970-01-01T00:00:00Z, K 線之 dayStart 改用預設
+        setNow(Date.parse('2020-02-10T02:00:00Z'))
+        let listing0 = mode.listing
+        mode.listing = Date.parse('2019-12-01T00:00:00Z') //早於此無資料(解為 1999 年起時之請求皆回空)
+        let log = console.log
+        try {
+            //obs, 一次 saveData 之可觀察結果(名稱換為<N>)
+            let obs = async (name, opt) => {
+                let r = await run(name, 'price', '1week', opt)
+                let fd = path.resolve(fdRoot, name, 'price')
+                let tree = {}
+                for (let f of fs.readdirSync(fd).sort()) {
+                    tree[f] = readTree(path.join(fd, f))
+                }
+                return { r: JSON.stringify(r).split(name).join('<N>'), tree, reqs: reqs.map((q) => [q.interval, q.startTime, q.endTime]) }
+            }
+            //各側 [代號, opt, 資料夾, 早於下限之dayStart]; '0100-01-01'原被照用而算出'0099-…'之分段起訖; 1970-01-01於+0800換算為負值
+            let early = ['1969-12-31', '0099-12-31', '0075-01-01', '0100-01-01']
+            let sides = [
+                ['native', { timeZone: 'UTC', aggregateFrom: 'none' }, ['1week'], early],
+                ['aggregate', { timeZone: 'UTC', aggregateFrom: '1day' }, ['1day_tz+0000_d20200101', '1week_tz+0000_d20200101_from1day'], early.slice(0, 3)],
+                ['east', { timeZone: 'Etc/GMT-8', aggregateFrom: 'none' }, ['1week'], ['1970-01-01']],
+                ['eastAgg', { timeZone: 'Etc/GMT-8' }, ['1week_tz+0800_d20200101_from8hr', '8hr_tz+0800_d20200101'], ['1970-01-01']],
+            ]
+            let trees = {}
+            for (let [id, opt, folders, values] of sides) {
+                let def = await obs(`G18-${id}-def`, opt)
+                assert.deepStrictEqual(Object.keys(def.tree), folders, `${id} 前提: 資料夾`)
+                assert.ok(def.reqs.length > 0 && Object.values(def.tree).every((v) => Object.keys(v).length > 0), `${id} 前提: 有請求與檔案`)
+                for (let dayStart of values) {
+                    let bad = await obs(`G18-${id}-${dayStart}`, { ...opt, dayStart })
+                    assert.deepStrictEqual(bad, def, `${id} ${dayStart}`)
+                }
+                trees[id] = def.tree
+            }
+            //syncData: 同步點為該輪之'syncData finish'
+            let done = new Promise((resolve, reject) => {
+                let guard = setTimeout(() => reject(new Error('timeout')), 60 * 1000)
+                console.log = (...a) => {
+                    if (a[0] === 'syncData finish') {
+                        clearTimeout(guard)
+                        resolve()
+                    }
+                }
+            })
+            let p = syncData('G18-sync', 'price', epOf('price'), 'TESTUSDT', { interval: '1week', timeZone: 'UTC', aggregateFrom: '1day', dayStart: '0099-12-31', fdData: fdRoot, timeSyncInterval: 3600 * 1000, useShowLog: true })
+            p.run()
+            try {
+                await done
+            }
+            finally {
+                p.stop()
+            }
+            let fdSync = path.resolve(fdRoot, 'G18-sync', 'price')
+            let treeSync = {}
+            for (let f of fs.readdirSync(fdSync).sort()) {
+                treeSync[f] = readTree(path.join(fdSync, f))
+            }
+            assert.deepStrictEqual(treeSync, trees.aggregate, 'syncData之輸出同saveData未給dayStart者')
+        }
+        finally {
+            console.log = log
+            mode.listing = listing0
+        }
+    })
+
+    it('G19 opt.dayStart 恰在下限之後: 分段自 dayStart 起至現在, 各段之請求起點不為負, saveData 不拋錯(各段起訖皆通過 downloadData 之同一判定)', async function() {
+        //規格: README〈Breaking changes〉: 時間下限 1970-01-01T00:00:00Z; saveData 之分段起訖由已判定之 dayStart 算出
+        setNow(Date.parse('2020-02-10T02:00:00Z'))
+        let listing0 = mode.listing
+        mode.listing = Date.parse('2020-01-01T00:00:00Z') //早於此無資料, 假交易所免逐分鐘聚合五十年
+        try {
+            for (let [id, timeZone, dayStart, first] of [
+                ['utc', 'UTC', '1970-01-01', 0],
+                ['east', 'Etc/GMT-8', '1970-01-02', Date.parse('1970-01-01T16:00:00Z')],
+                ['west', 'Etc/GMT+12', '1970-01-01', Date.parse('1970-01-01T12:00:00Z')],
+            ]) {
+                reqs = []
+                let r = await run(`G19-${id}`, 'price', '1week', { dayStart, timeZone, aggregateFrom: 'none' })
+                let starts = reqs.map((q) => q.startTime).sort((a, b) => a - b)
+                assert.strictEqual(starts.length, 55, `${id} 段數`) //1970-01-01起每48週一段, 至2020-02-10共55段
+                assert.strictEqual(starts[0], first, `${id} 首段起點`)
+                //段距不比定值: 非零偏移之目標時區, 分段起點隨主機時區之日光節約偏移一小時(既有行為, 見sgud/state)
+                assert.ok(starts.every((v, i) => i === 0 || v > starts[i - 1]), `${id} 各段起點遞增且不早於首段`)
+                assert.strictEqual(r.items.length, 55, `${id} 回傳之段`)
+                assert.strictEqual(r.items[r.items.length - 1].ts, `${dayStart}T00:00:00`, `${id} 最舊段`)
+            }
+        }
+        finally {
+            mode.listing = listing0
+        }
+    })
+
     it('G13 合併過程之 log 只在 useShowLog 時輸出', async function() {
         //規格: useShowLog 是否顯示 log
         let tz = 'Asia/Taipei'

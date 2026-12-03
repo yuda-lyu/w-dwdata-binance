@@ -601,9 +601,19 @@ describe('unit-funding', function() {
         assert.throws(() => aggregateFunding([ok], '4hr', revoked()), msgOf('invalid opt: must be a readable object'))
         assert.throws(() => aggregateFunding([ok], '4hr', { timeZone: 8 }), msgOf('invalid opt.timeZone: must be a non-empty string'))
         assert.throws(() => aggregateFunding([ok], '4hr', { timeZone: 'America/New_York' }), /^Error: invalid opt\.timeZone: must be a fixed-offset time zone/)
-        for (let v of ['', 5, '2020-1-1', '2019-02-29', 'SECRET']) {
-            assert.throws(() => aggregateFunding([ok], '4hr', { dayStart: v }), msgOf('invalid opt.dayStart: must be a date string YYYY-MM-DD'), String(v))
+        //dayStart: 存在之日期, 文字之年份>=1970(0075經dayjs解為1975, 只看換算會放行), 且其00:00依timeZone換算不早於1970-01-01T00:00:00Z
+        let mDay = msgOf('invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z')
+        for (let v of ['', 5, '2020-1-1', '2019-02-29', 'SECRET', '0000-01-01', '0050-06-15', '0099-12-31', '0075-01-01', '0100-01-01', '1969-12-31']) {
+            assert.throws(() => aggregateFunding([ok], '4hr', { dayStart: v }), mDay, String(v))
+            assert.throws(() => aggregateFunding([ok], '4hr', { dayStart: v, timeZone: 'UTC' }), mDay, `UTC ${v}`)
         }
+        for (let timeZone of [undefined, 'Etc/GMT-8', '+08:00', 'Europe/London']) { //1970-01-01T00:00於此各時區換算為負值
+            assert.throws(() => aggregateFunding([ok], '1day', { dayStart: '1970-01-01', timeZone, aggregateFrom: 'none' }), mDay, String(timeZone))
+        }
+        for (let timeZone of ['UTC', 'Etc/GMT+5']) {
+            assert.strictEqual(aggregateFunding([ok], '4hr', { dayStart: '1970-01-01', timeZone }).length, 1, `下限照用 ${timeZone}`)
+        }
+        assert.strictEqual(aggregateFunding([ok], '4hr', { dayStart: '1970-01-02', timeZone: 'Etc/GMT-8' }).length, 1, '次日照用')
         for (let v of ['', 5, '1h', 'SECRET']) {
             assert.throws(() => aggregateFunding([ok], '4hr', { aggregateFrom: v }), /^Error: invalid opt\.aggregateFrom: must be one of auto, none, /, String(v))
         }

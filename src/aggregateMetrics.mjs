@@ -67,7 +67,7 @@ let snapRecords = (records) => {
  * @param {Object} [opt={}] - 設定參數(一般物件；undefined與null視為未給)，同saveData之 timeZone、aggregateFrom、dayStart(決定各根之界線)；皆決定資料口徑，給了而無效即拋
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時區(各根之時間字串；合併者之界線)
  * @param {String} [opt.aggregateFrom='auto'] - 取得方式(見getIntervalPlan)
- * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始日(供檢查期間內之偏移)
+ * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始日(其00:00依timeZone不早於1970-01-01T00:00:00Z；供檢查期間內之偏移)
  * @returns {Array} 回傳各根之陣列(依時刻遞增) [{ time, timeMs, count, timeLastMs, sumOpenInterest, sumOpenInterestValue, countToptraderLongShortRatio, sumToptraderLongShortRatio, countLongShortRatio, sumTakerLongShortVolRatio }]，time為該根之開始時間字串(依timeZone，同K線分段檔之第一欄)，timeMs為開始毫秒，count為該根內之筆數，timeLastMs為該根內最晚一筆之create_time毫秒；opt、週期鍵、aggregateFrom、timeZone、dayStart、records無效時拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值
  * @example
  *

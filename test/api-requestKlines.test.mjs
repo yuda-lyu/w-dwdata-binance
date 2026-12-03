@@ -3,7 +3,7 @@ import http from 'http'
 import timers from '../src/timers.mjs'
 import { getFetchOpts, classifyResult, requestKlines } from '../src/requestKlines.mjs'
 import { install, uninstall } from './tools/fakeClock.mjs'
-import downloadData from '../src/downloadData.mjs'
+import downloadData, { downloadDataDetail } from '../src/downloadData.mjs'
 
 
 //規格: sgud/rule/rulebook.md W13(重試、間隔、Retry-After與上限、逾時、418與超限時停止)、W14(請求結果之分類)
@@ -383,6 +383,61 @@ describe('api-requestKlines', function() {
         }
         assert.strictEqual(r, undefined)
         assert.strictEqual(reqs.length, 2)
+    })
+
+    it('K16 downloadData與downloadDataDetail: timeStart、timeEnd早於1970-01-01T00:00:00Z(文字之年份或依timeZone換算之毫秒)即拒、不送請求; 1970年起之各寫法照舊; 檢查順序不變', async function() {
+        //README〈Breaking changes〉: 時間下限1970-01-01T00:00:00Z; 文字之年份須>=1970, 且依timeZone換算之毫秒須>=0
+        let o = { timeZone: 'UTC', retryTimes: 0 }
+        let ok = '2023-11-14T00:00:00'
+        let is = (m) => (e) => e.message === m
+        //bad, [值, 時區]: 兩判定皆不通過、只有文字判定擋得到、只有換算判定擋得到者
+        let bad = [
+            ['1969-12-31', 'UTC'], ['1969-12-31T23:59:59', 'UTC'], ['0099-12-31T23:59:59', 'UTC'], ['0000-01-01T00:00:00', 'UTC'], ['00991231', 'UTC'], ['0100-01-01T00:00:00', 'UTC'], ['1700000000000', 'UTC'], [' 1969-12-31', 'UTC'], ['12/31/1969', 'UTC'], ['1969-12-31T23:59:59Z', 'UTC'], ['-000050-01-01T00:00:00Z', 'UTC'], ['abc', 'UTC'],
+            //只有文字判定擋得到: 時間函式庫把0075年解為1975年; 原生解析把'Jan 2 0010'解為2010年、把無年份者自行補年; 西偏時區之1969-12-31T23:00換算為1970-01-01T04:00Z
+            ['0075-06-15', 'UTC'], ['Jan 2 0010', 'UTC'], ['1/2/20', 'UTC'], ['Jan 2', 'UTC'], ['1969-12-31T23:00:00', 'Etc/GMT+5'],
+            //只有換算判定擋得到: 年份1970而依時區換算為負值
+            ['1970-01-01T00:00:00', '+08:00'], ['1970-01-01', 'Asia/Taipei'], ['1970-01-01T07:59:59', 'Asia/Taipei'],
+        ]
+        for (let [v, timeZone] of bad) {
+            let oz = { timeZone, retryTimes: 0 }
+            await assert.rejects(downloadData(ep(), 'TESTUSDT', v, ok, '4h', oz), is('invalid timeStart'), `${v} ${timeZone}`)
+            await assert.rejects(downloadData(ep(), 'TESTUSDT', ok, v, '4h', oz), is('invalid timeEnd'), `${v} ${timeZone}`)
+        }
+        //未給timeZone(Asia/Taipei)亦依該時區換算
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1970-01-01T00:00:00', ok, '4h', { retryTimes: 0 }), is('invalid timeStart'))
+        //saveData所經之downloadDataDetail為同一判定
+        await assert.rejects(downloadDataDetail(ep(), 'TESTUSDT', '0099-12-31T18:12:00', ok, '4h', o), is('invalid timeStart'))
+        await assert.rejects(downloadDataDetail(ep(), 'TESTUSDT', ok, '1970-01-01T00:00:00', '4h', { timeZone: '+08:00', retryTimes: 0 }), is('invalid timeEnd'))
+        assert.strictEqual(reqs.length, 0, '拒絕前不送請求')
+        //順序: endpoint、symbol在timeStart之前, timeStart在timeEnd之前(文字與換算兩判定皆是), 文字判定在interval之前
+        await assert.rejects(downloadData('', 'TESTUSDT', '1969-01-01T00:00:00', ok, '4h', o), is('invalid endpoint'))
+        await assert.rejects(downloadData(ep(), '', '1969-01-01T00:00:00', ok, '4h', o), is('invalid symbol'))
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1969-01-01T00:00:00', '', '4h', o), is('invalid timeStart'))
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', ok, '1969-01-01T00:00:00', '', o), is('invalid timeEnd'))
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1970-01-01T00:00:00', '1970-01-01T01:00:00', '4h', { timeZone: '+08:00' }), is('invalid timeStart'))
+        let log = console.log
+        console.log = () => {}
+        try {
+            //恰為下限(毫秒0)者照送
+            for (let [v, timeZone] of [['1970-01-01T00:00:00', 'UTC'], ['1970-01-01T08:00:00', 'Asia/Taipei']]) {
+                reqs = []
+                await downloadData(ep(), 'TESTUSDT', v, ok, '4h', { timeZone, retryTimes: 0 })
+                assert.deepStrictEqual(reqs.map((q) => new URL(q, 'http://127.0.0.1').searchParams.get('startTime')), ['0'], `${v} ${timeZone}`)
+            }
+            //年份>=1970之其他寫法照舊送出
+            for (let v of ['20231114', '2023/11/14 00:00', ' 2023-11-14', 'Nov 14 2023', '11/14/2023', '+002023-11-14T00:00:00Z', 'Tue, 14 Nov 2023 00:00:00 -0500']) {
+                reqs = []
+                await downloadData(ep(), 'TESTUSDT', v, '2023-11-16', '4h', o)
+                assert.strictEqual(reqs.length, 1, v)
+            }
+            reqs = []
+            await downloadData(ep(), 'TESTUSDT', '2023-11-14', '2023-11-15 00:00', '4h', o)
+            let u = new URL(reqs[0], 'http://127.0.0.1')
+            assert.deepStrictEqual([u.searchParams.get('startTime'), u.searchParams.get('endTime')], [String(Date.parse('2023-11-14T00:00:00Z')), String(Date.parse('2023-11-15T00:00:00Z'))])
+        }
+        finally {
+            console.log = log
+        }
     })
 
 })

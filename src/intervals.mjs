@@ -2,8 +2,7 @@ import get from 'lodash-es/get.js'
 import keys from 'lodash-es/keys.js'
 import maxBy from 'lodash-es/maxBy.js'
 import isestr from 'wsemi/src/isestr.mjs'
-import isday from 'wsemi/src/isday.mjs'
-import { getReader } from './opts.mjs'
+import { getReader, isDayStart } from './opts.mjs'
 
 
 //ANCHOR_SEC, 原生格線之錨點偏移(秒), 1week開於週一UTC 00:00(epoch為週四, 偏移4天), 其餘為UTC epoch之整數倍
@@ -127,7 +126,7 @@ let getIntervals = () => {
  *
  * @function getOffsets
  * @param {String} timeZone - 時區，IANA時區名(如'Asia/Taipei'、'Etc/GMT-8')，或執行環境之Intl支援之固定偏移(如'+08:00')
- * @param {String} [dayStart='2020-01-01'] - 期間起始日
+ * @param {String} [dayStart='2020-01-01'] - 期間起始日(存在之日期'YYYY-MM-DD'，且其00:00依timeZone不早於1970-01-01T00:00:00Z；其餘用預設)
  * @returns {Array} 回傳偏移分鐘數之陣列
  * @example
  *
@@ -144,7 +143,7 @@ let getOffsets = (timeZone, dayStart = '2020-01-01') => {
     if (!isestr(timeZone)) {
         throw new Error(`invalid opt.timeZone: must be a non-empty string`)
     }
-    if (!isday(dayStart)) {
+    if (!isDayStart(dayStart, timeZone)) {
         dayStart = '2020-01-01'
     }
     let fmt = null
@@ -195,7 +194,7 @@ let getOffsets = (timeZone, dayStart = '2020-01-01') => {
  * @param {Object} [opt={}] - 設定參數(一般物件；undefined與null視為未給，其餘拋'invalid opt: must be a readable object')
  * @param {String} [opt.aggregateFrom='auto'] - 'auto'、'none'或基底週期鍵；undefined與null視為未給，給了而無效者拋錯
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時區
- * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始日，供檢查期間內之偏移與組資料夾名
+ * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始日(其00:00依timeZone不早於1970-01-01T00:00:00Z，其餘用預設)，供檢查期間內之偏移與組資料夾名
  * @returns {Object} 回傳物件 { interval, mode, key, base, baseKey, count, dataSec, utcOffset }，mode為'native'(直接下載)或'aggregate'(合併)，key為輸出之資料夾名，base為下載之週期鍵，baseKey為下載之資料夾名(直接下載時同key)，count為每根目標由幾根基底合併，dataSec為目標每根秒數，utcOffset為時區之UTC偏移分鐘數('none'或期間內偏移有變動時為null)
  * @example
  *
@@ -241,7 +240,7 @@ let getIntervalPlan = (interval, opt = {}) => {
         timeZone = 'Asia/Taipei'
     }
     let dayStart = get(opt, 'dayStart')
-    if (!isday(dayStart)) {
+    if (!isDayStart(dayStart, timeZone)) {
         dayStart = '2020-01-01'
     }
 

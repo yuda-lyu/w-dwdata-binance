@@ -2,9 +2,12 @@ import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
 import map from 'lodash-es/map.js'
+import istime from 'wsemi/src/istime.mjs'
+import isday from 'wsemi/src/isday.mjs'
+import addDay from 'wsemi/src/addDay.mjs'
 import { requestRows } from './requestKlines.mjs'
 import { paceRequest } from './downloadFunding.mjs'
-import { checkEndpoint, checkTime, readTimeZone, readRunOpts } from './fundingCommon.mjs'
+import { checkEndpoint, checkTime, checkTimeMs, readTimeZone, readRunOpts } from './fundingCommon.mjs'
 import { checkPathName } from './checkPaths.mjs'
 import { getNetReader } from './opts.mjs'
 import { readZipSingle } from './readZip.mjs'
@@ -101,8 +104,9 @@ let parseMetricsCsv = (text, symbol, day) => {
             return { ok: false, reason: 'row' }
         }
         let t = cs[iTime]
-        let ms = reCreateTime.test(t) ? Date.parse(`${t.replace(' ', 'T')}Z`) : NaN
-        if (!Number.isSafeInteger(ms) || new Date(ms).toISOString().slice(0, 19) !== t.replace(' ', 'T') || ms < d0 || ms >= d0 + DAY) {
+        let iso = t.replace(' ', 'T')
+        let ms = reCreateTime.test(t) && istime(iso) ? Date.parse(`${iso}Z`) : NaN //istime只收存在之日期與時刻(Date.parse會把2024-02-30進位)
+        if (!Number.isSafeInteger(ms) || ms < d0 || ms >= d0 + DAY) {
             return { ok: false, reason: 'time' }
         }
         if (cs[iSym] !== symbol) {
@@ -163,8 +167,8 @@ let metricsFileUrl = (endpoint, symbol, day) => {
 }
 
 
-//dayOf, UTC日之序號(自1970-01-01起)轉'YYYY-MM-DD'
-let dayOf = (n) => new Date(n * DAY).toISOString().slice(0, 10)
+//utcDayOf, 時刻(毫秒)所在之UTC日'YYYY-MM-DD'; 非有限之時刻為''
+let utcDayOf = (ms) => (Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : '')
 
 
 /**
@@ -186,16 +190,16 @@ let dayOf = (n) => new Date(n * DAY).toISOString().slice(0, 10)
  */
 let fetchMetricsDays = async (endpoint, symbol, startMs, endMs, fo, fu, hooks = {}) => {
     let ctx = {}
-    let d0 = Math.floor(startMs / DAY)
-    let d1 = Math.min(Math.floor(endMs / DAY), Math.floor(Date.now() / DAY) - 1)
+    //dayEnd, 請求之終日: endMs與「現在之前一日(24小時前)」之較早者所在之UTC日
+    let dayEnd = utcDayOf(Math.min(endMs, Date.now() - DAY))
     let rows = []
     let days = 0
     let files = 0
     let missingDays = []
     let attempts = 0
     let fail = null
-    for (let n = d0; n <= d1; n++) {
-        let day = dayOf(n)
+    //自startMs所在之UTC日起以addDay逐日至dayEnd(不預先展開整段); 起日晚於終日、起訖無效或超出0000~9999年即不請求, 9999-12-31之次日addDay回''而止
+    for (let day = utcDayOf(startMs); isday(day) && day <= dayEnd; day = addDay(day, 1)) {
         let parsed = null
         let shape = {
             body: 'buffer',
@@ -230,7 +234,7 @@ let fetchMetricsDays = async (endpoint, symbol, startMs, endMs, fo, fu, hooks = 
             missingDays.push(day)
             continue
         }
-        fail = { kind: d.kind, httpStatus: d.httpStatus, code: d.code, attempts: d.attempts, day, startTime: Math.max(startMs, n * DAY) }
+        fail = { kind: d.kind, httpStatus: d.httpStatus, code: d.code, attempts: d.attempts, day, startTime: Math.max(startMs, Date.parse(`${day}T00:00:00Z`)) }
         break
     }
     return { rows, complete: fail === null, days, files, missingDays, attempts, fail }
@@ -293,7 +297,7 @@ let toMetricsRecord = (r, timeZone, time) => {
  * @function downloadMetrics
  * @param {String} endpoint - 日檔所在之資料夾網址(http或https)，例如 'https://data.binance.vision/data/futures/um/daily/metrics'
  * @param {String} symbol - 交易對，例如 'BTCUSDT'(大小寫須同交易所；組成網址之一段，規則同name)
- * @param {String} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，年份0100以後)
+ * @param {String} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，不早於1970-01-01T00:00:00Z)
  * @param {String} timeEnd - 結束時間，格式同timeStart(含該秒)，不得早於timeStart
  * @param {Object} [opt={}] - 可選參數設定(一般物件；undefined與null視為未給)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadData
@@ -348,9 +352,12 @@ let downloadMetricsDetail = async (endpoint, symbol, timeStart, timeEnd, opt = {
     //timeZone, 給了而無效即拋(先於任何連網)
     let timeZone = readTimeZone(rd)
 
-    //startMs, endMs, timeEnd含該秒
+    //startMs, endMs, 換算判定(早於1970-01-01T00:00:00Z即拒, 先於任何連網); timeEnd含該秒
     let startMs = ot.tz(timeStart, timeZone).valueOf()
-    let endMs = ot.tz(timeEnd, timeZone).valueOf() + 999
+    checkTimeMs(startMs, 'timeStart')
+    let endMs = ot.tz(timeEnd, timeZone).valueOf()
+    checkTimeMs(endMs, 'timeEnd')
+    endMs += 999
     if (endMs < startMs) {
         throw new Error('invalid timeEnd: must not be earlier than timeStart')
     }

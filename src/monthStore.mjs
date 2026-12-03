@@ -3,6 +3,8 @@ import path from 'path'
 import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
+import addMonth from 'wsemi/src/addMonth.mjs'
+import istime from 'wsemi/src/istime.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
@@ -24,7 +26,6 @@ ot.extend(timezone)
 //reMonthFile, 月檔之檔名: 該月1日00:00(依timeZone)之YYYYMMDDHHmmss, 即'YYYYMM01000000.csv', MM為01~12
 let reMonthFile = /^(\d{4}(?:0[1-9]|1[0-2])01000000)\.csv$/
 
-let reTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/
 let reMs = /^\d{1,16}$/
 
 //fmtTime, 月檔與回傳之時間字串(依timeZone)
@@ -33,16 +34,12 @@ let fmtTime = (ms, timeZone) => ot.tz(ms, timeZone).format('YYYY-MM-DDTHH:mm:ss'
 //monthTagOf, 某時刻所屬之月(依timeZone)之tag
 let monthTagOf = (ms, timeZone) => `${ot.tz(ms, timeZone).format('YYYYMM')}01000000`
 
-//monthBounds, 月之起訖毫秒[startMs, endMs)(依timeZone之該月1日00:00至次月1日00:00)
+//monthBounds, 月之起訖毫秒[startMs, endMs)(依timeZone之該月1日00:00至次月1日00:00); 9999年12月無次月(addMonth回'')時endMs為NaN
 let monthBounds = (tag, timeZone) => {
-    let y = Number(tag.slice(0, 4))
-    let m = Number(tag.slice(4, 6))
-    let y2 = m === 12 ? y + 1 : y
-    let m2 = m === 12 ? 1 : m + 1
-    let p2 = (v) => String(v).padStart(2, '0')
+    let ym = `${tag.slice(0, 4)}-${tag.slice(4, 6)}`
     return {
-        startMs: ot.tz(`${y}-${p2(m)}-01T00:00:00`, timeZone).valueOf(),
-        endMs: ot.tz(`${y2}-${p2(m2)}-01T00:00:00`, timeZone).valueOf(),
+        startMs: ot.tz(`${ym}-01T00:00:00`, timeZone).valueOf(),
+        endMs: ot.tz(`${addMonth(ym, 1)}-01T00:00:00`, timeZone).valueOf(),
     }
 }
 
@@ -81,7 +78,7 @@ let parseMonthFile = (fp, tag, timeZone, store) => {
             return null
         }
         let [time, ms] = cs
-        if (!reTime.test(time) || !reMs.test(ms)) {
+        if (!istime(time) || !reMs.test(ms)) {
             return null
         }
         let timeMs = Number(ms)

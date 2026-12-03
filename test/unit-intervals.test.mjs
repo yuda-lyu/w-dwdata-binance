@@ -201,8 +201,8 @@ describe('unit-intervals', function() {
             }
         }
         assert.throws(() => getOffsets(''), (err) => err.message === 'invalid opt.timeZone: must be a non-empty string')
-        //偏移非整分鐘(歷史上之 LMT)
-        assert.throws(() => getOffsets('Africa/Monrovia', '1960-01-01'), (err) => err.message === MSG_WHOLE)
+        //偏移非整分鐘(歷史上之 LMT; Monrovia至1972-01-07為-00:44:30, 起始日須不早於時間下限)
+        assert.throws(() => getOffsets('Africa/Monrovia', '1970-01-02'), (err) => err.message === MSG_WHOLE)
     })
 
     it('I7 有日光節約之時區: auto 而原生格線於各偏移下皆對齊者直接下載(偏移為 null), 須合併者拋錯(含既有六鍵之 4hr)', function() {
@@ -247,6 +247,27 @@ describe('unit-intervals', function() {
         assert.deepStrictEqual(Object.keys(wdd).sort(), ['aggregateFunding', 'aggregateMetrics', 'downloadData', 'downloadFunding', 'downloadMetrics', 'getIntervalPlan', 'readFunding', 'readGaps', 'readMetrics', 'saveData', 'saveFunding', 'saveMetrics', 'syncData', 'syncFunding', 'syncMetrics'])
         assert.strictEqual(wdd.getIntervalPlan, getIntervalPlan)
         assert.deepStrictEqual(wdd.getIntervalPlan('1day', { timeZone: 'Asia/Taipei', dayStart: '2022-07-01' }), agg('1day', '+0800', '8hr', 3, 86400, 480, '20220701'))
+    })
+
+    it('I10 opt.dayStart 早於 1970-01-01T00:00:00Z(文字之年份或 00:00 依 timeZone 換算)視為無效而用預設(2020-01-01); 下限以後照用', function() {
+        //規格: README〈Breaking changes〉: 時間下限 1970-01-01T00:00:00Z, K 線之 dayStart 依其慣例改用預設
+        let o = { timeZone: 'Etc/GMT-8' }
+        let def = getIntervalPlan('1day', o)
+        assert.strictEqual(def.key, '1day_tz+0800_d20200101_from8hr', '前提: 預設之資料夾名')
+        //1970-01-01 於 +0800 換算為負值(只有換算判定擋得到); 0075 經 dayjs 解為 1975(只有文字判定擋得到)
+        for (let v of ['0000-01-01', '0050-06-15', '0075-01-01', '0099-12-31', '0100-01-01', '1969-12-31', '1970-01-01']) {
+            assert.deepStrictEqual(getIntervalPlan('1day', { ...o, dayStart: v }), def, v)
+            assert.deepStrictEqual(getOffsets('Etc/GMT-8', v), getOffsets('Etc/GMT-8'), v)
+        }
+        assert.strictEqual(getIntervalPlan('1day', { ...o, dayStart: '1970-01-02' }).key, '1day_tz+0800_d19700102_from8hr')
+        assert.strictEqual(getIntervalPlan('4hr', { timeZone: 'Etc/GMT+5', dayStart: '1970-01-01' }).key, '4hr_tz-0500_d19700101_from1hr')
+        //偏移之檢查期間亦自採用之 dayStart 起: Asia/Taipei 1970年代有日光節約, 採用早於下限者(改用預設)時期間內偏移固定
+        assert.deepStrictEqual(getOffsets('Asia/Taipei', '1969-12-31'), [480])
+        assert.deepStrictEqual(getOffsets('Asia/Taipei', '1970-01-01'), [480], '台北之1970-01-01T00:00換算為負: 改用預設')
+        assert.deepStrictEqual(getOffsets('Asia/Taipei', '1970-01-02'), [480, 540])
+        assert.deepStrictEqual(getOffsets('UTC', '1970-01-01'), [0])
+        //無效之時區: 訊息照舊(不因 dayStart 之換算判定而改變)
+        assert.throws(() => getIntervalPlan('1day', { timeZone: 'Bad/Zone', dayStart: '1970-01-01' }), { message: 'invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. \'Etc/GMT-8\'' })
     })
 
 })

@@ -8,7 +8,7 @@ import join from 'lodash-es/join.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import { getFetchOpts, requestKlines } from './requestKlines.mjs'
-import { getNetReader } from './opts.mjs'
+import { getNetReader, isTimeText, isTimeMs } from './opts.mjs'
 import maskRequestUrl from './maskRequestUrl.mjs'
 
 
@@ -27,8 +27,8 @@ ot.extend(timezone)
  * @function downloadData
  * @param {string} endpoint - API 端點 URL，例如 'https://api.binance.com/api/v3/klines'
  * @param {string} symbol - 幣種對，例如 'BTCUSDT'
- * @param {string} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'
- * @param {string} timeEnd - 結束時間，格式為 'YYYY-MM-DDTHH:mm:ss'
+ * @param {string} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone)；不得早於1970-01-01T00:00:00Z(文字須帶四位數且1970以後之年份, 依時區換算之毫秒亦不得為負)，否則拒絕'invalid timeStart'
+ * @param {string} timeEnd - 結束時間，格式與下限同timeStart，否則拒絕'invalid timeEnd'
  * @param {string} interval - K 線資料間隔時間，例如 '1m', '5m', '1h' 等
  * @param {Object} [opt={}] - 可選參數設定(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be a readable object')
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致
@@ -110,13 +110,13 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
         throw new Error('invalid symbol')
     }
 
-    //check
-    if (!isestr(timeStart)) {
+    //check, 非空字串且通過時間下限之文字判定(換算判定須timeZone, 見下)
+    if (!isestr(timeStart) || !isTimeText(timeStart)) {
         throw new Error('invalid timeStart')
     }
 
     //check
-    if (!isestr(timeEnd)) {
+    if (!isestr(timeEnd) || !isTimeText(timeEnd)) {
         throw new Error('invalid timeEnd')
     }
 
@@ -166,6 +166,14 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
     let endTime = ott(timeEnd, 'YYYY-MM-DDTHH:mm:ss').valueOf()
     // console.log('timeEnd', timeEnd)
     // console.log('endTime', endTime)
+
+    //check, 時間下限之換算判定(依timeZone換算之毫秒, 即送出之值), 先於任何連網
+    if (!isTimeMs(startTime)) {
+        throw new Error('invalid timeStart')
+    }
+    if (!isTimeMs(endTime)) {
+        throw new Error('invalid timeEnd')
+    }
 
     // //url
     // let url = `${endpoint}?symbol=${symbol}&interval=${interval}&startTime=${startTime}&endTime=${endTime}&limit=${limit}`

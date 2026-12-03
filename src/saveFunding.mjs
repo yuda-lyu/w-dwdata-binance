@@ -96,7 +96,7 @@ let parseFundingFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * @param {String} symbol - 交易對，例如 'BTCUSDT'
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadFunding
- * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00)；已有合格之月檔者自其末筆續抓。決定資料口徑，給了而無效即拒絕
+ * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)；已有合格之月檔者自其末筆續抓。決定資料口徑，給了而無效即拒絕
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與月檔之分月所用之時區；決定資料口徑，給了而無效即拒絕
  * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，給了而無效(非字串、空字串、含NUL)即拒絕
  * @param {Integer} [opt.limit=1000] - 每頁筆數(2~1000)

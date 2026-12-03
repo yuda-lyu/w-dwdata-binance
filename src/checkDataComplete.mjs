@@ -13,19 +13,16 @@ import isp0int from 'wsemi/src/isp0int.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import cdbl from 'wsemi/src/cdbl.mjs'
+import istime from 'wsemi/src/istime.mjs'
 
 
 ot.extend(utc)
 ot.extend(timezone)
 
 
-//reTime, downloadData輸出之開始與結束時間格式
-let reTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/
-
-
 /**
  * 判斷分段檔內容是否完整，供saveData決定是否重抓。
- * 完整須同時滿足：有內容、末列可解析、筆數等於分段應有筆數、檔案修改時間不早於末列名目收棒時刻加寬限。
+ * 完整須同時滿足：有內容、末列可解析(開始與結束時間為存在之日期時刻'YYYY-MM-DDTHH:mm:ss')、筆數等於分段應有筆數、檔案修改時間不早於末列名目收棒時刻加寬限。
  * 末列名目收棒時刻為末列開始時間加每筆時長，不採用檔內結束時間欄，因幣安於停機時段之歷史K線結束時間本即早於名目收棒。
  * 檔案修改時間由saveData於寫檔後設為送出請求前之時刻，作為資料擷取時刻之保守下界；幣安於名目收棒後仍可能短暫回傳非定稿值，故須再加寬限。
  *
@@ -114,7 +111,7 @@ let checkDataComplete = (c, opt = {}) => {
     let timeEnd = get(cols, 6, '')
 
     //check, 末列殘缺, 例如寫檔中斷
-    if (size(cols) < 7 || !reTime.test(timeStart) || !reTime.test(timeEnd)) {
+    if (size(cols) < 7 || !istime(timeStart) || !istime(timeEnd)) {
         return {
             complete: false,
             reason: 'invalidRow',

@@ -24,7 +24,7 @@ ot.extend(timezone)
  * @param {String} symbol - 交易對(如 'BTCUSDT')
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拋錯(未啟動計時器)，見downloadData
- * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日，透傳給saveMetrics；給了而無效即拋
+ * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)，透傳給saveMetrics；給了而無效即拋
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時區，透傳給saveMetrics；給了而無效即拋
  * @param {String} [opt.fdData='./data'] - 資料儲存的根資料夾；給了而無效即拋
  * @param {Integer} [opt.timeSyncInterval=60000] - 同步間隔(毫秒，正整數，上限2147483647)，預設1分鐘(判定同syncData)

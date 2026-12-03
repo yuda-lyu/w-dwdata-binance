@@ -487,7 +487,7 @@ describe('api-funding', function() {
         let ok = () => ({ endpoint: ep(), symbol: 'TESTUSDT', timeStart: s0, timeEnd: e0 })
         let mEp = 'invalid endpoint: must be an http or https URL'
         let mSym = 'invalid symbol: must be a non-empty string'
-        let mT = (n) => `invalid ${n}: must be a time string YYYY-MM-DDTHH:mm:ss from the year 0100`
+        let mT = (n) => `invalid ${n}: must be a time string YYYY-MM-DDTHH:mm:ss not earlier than 1970-01-01T00:00:00Z`
         let cases = []
         for (let v of [undefined, null, '', 5, 'fapi.binance.com/fapi/v1/fundingRate', '/fapi/v1/fundingRate', 'ftp://SECRET@127.0.0.1/x', 'file:///SECRET', ['http://x'], new String('http://x')]) { //eslint-disable-line no-new-wrappers
             cases.push([{ ...ok(), endpoint: v }, undefined, mEp])
@@ -495,10 +495,17 @@ describe('api-funding', function() {
         for (let v of [undefined, null, '', 5, {}, new String('BTCUSDT')]) { //eslint-disable-line no-new-wrappers
             cases.push([{ ...ok(), symbol: v }, undefined, mSym])
         }
-        for (let v of [undefined, null, '', 1577836800000, '2020-01-01', '2020-01-01 00:00:00', '2020-01-01T00:00:00.000', '2020-02-30T00:00:00', '2020-13-01T00:00:00', '2020-01-01T24:00:00', '0099-12-31T23:59:59', new Date(0), 'SECRET']) {
+        for (let v of [undefined, null, '', 1577836800000, '2020-01-01', '2020-01-01 00:00:00', '2020-01-01T00:00:00.000', '2020-02-30T00:00:00', '2020-13-01T00:00:00', '2020-01-01T24:00:00', '0099-12-31T23:59:59', '0075-06-15T00:00:00', '0100-01-01T00:00:00', '1969-12-31T23:59:59', new Date(0), 'SECRET']) {
             cases.push([{ ...ok(), timeStart: v }, undefined, mT('timeStart')])
             cases.push([{ ...ok(), timeEnd: v }, undefined, mT('timeEnd')])
         }
+        //時間下限1970-01-01T00:00:00Z: 依timeZone換算為負值者拒(未給為Asia/Taipei); 西偏時區之1969-12-31T23:00換算為正值, 仍依文字之年份拒
+        for (let [v, opt] of [['1970-01-01T00:00:00', undefined], ['1970-01-01T07:59:59', undefined], ['1970-01-01T00:00:00', { timeZone: '+08:00' }], ['1969-12-31T23:00:00', { timeZone: 'Etc/GMT+5' }]]) {
+            cases.push([{ ...ok(), timeStart: v }, opt, mT('timeStart')])
+            cases.push([{ ...ok(), timeStart: '2020-01-01T00:00:00', timeEnd: v }, opt, mT('timeEnd')])
+        }
+        //起訖皆早於下限: 先報timeStart
+        cases.push([{ ...ok(), timeStart: '1970-01-01T00:00:00', timeEnd: '1970-01-01T01:00:00' }, undefined, mT('timeStart')])
         cases.push([{ ...ok(), timeStart: e0, timeEnd: '2020-01-01T23:59:59' }, undefined, 'invalid timeEnd: must not be earlier than timeStart'])
         for (let v of [[], 'UTC', 5, true, new Map()]) {
             cases.push([ok(), v, 'invalid opt: must be a readable object'])
@@ -531,10 +538,10 @@ describe('api-funding', function() {
         r = await downloadFunding(ep(), 'TESTUSDT', '1970-01-01T00:00:00', '1970-01-02T00:00:00', { timeZone: 'UTC' })
         assert.deepStrictEqual(r, [])
         assert.deepStrictEqual(reqs.map((q) => q.startTime), [1])
-        //起訖皆早於1970-01-01(終點小於1): 無任何請求
+        //恰為下限: 台北之1970-01-01T08:00:00即毫秒0, 照常(交易所把startTime 0當未給, 以1送出)
         reqs = []
-        r = await downloadFunding(ep(), 'TESTUSDT', '1969-01-01T00:00:00', '1969-12-31T00:00:00', { timeZone: 'UTC' })
-        assert.deepStrictEqual([r, reqs.length], [[], 0])
+        r = await downloadFunding(ep(), 'TESTUSDT', '1970-01-01T08:00:00', '1970-01-01T08:00:00')
+        assert.deepStrictEqual([r, reqs.map((q) => [q.startTime, q.endTime])], [[], [[1, 999]]])
     })
 
     it('F7b 執行參數無效改用預設而不reject; opt.debug 時警告(不含傳入之值); 網址中之帳密與權杖不出現於任何log與拒絕值', async function() {
@@ -902,9 +909,13 @@ describe('api-funding', function() {
         cases.push([{ ...ok(), symbol: '' }, { fdData }, 'invalid symbol: must be a non-empty string'])
         cases.push([ok(), [], 'invalid opt: must be a readable object'])
         cases.push([ok(), 'x', 'invalid opt: must be a readable object'])
-        for (let v of ['', 7, '2020-1-1', '2019-02-29', 'SECRET']) {
-            cases.push([ok(), { fdData, dayStart: v }, 'invalid opt.dayStart: must be a date string YYYY-MM-DD'])
+        let mDay = 'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'
+        for (let v of ['', 7, '2020-1-1', '2019-02-29', 'SECRET', '0000-01-01', '0099-12-31', '0075-01-01', '0100-01-01', '1969-12-31']) {
+            cases.push([ok(), { fdData, dayStart: v }, mDay])
         }
+        //dayStart之00:00依timeZone換算為負值者拒(未給timeZone為Asia/Taipei)
+        cases.push([ok(), { fdData, dayStart: '1970-01-01' }, mDay])
+        cases.push([ok(), { fdData, dayStart: '1970-01-01', timeZone: 'Etc/GMT-8' }, mDay])
         for (let v of ['', 8]) {
             cases.push([ok(), { fdData, timeZone: v }, 'invalid opt.timeZone: must be a non-empty string'])
         }

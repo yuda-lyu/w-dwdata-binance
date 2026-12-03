@@ -289,6 +289,62 @@ describe('api-metrics', function() {
         assert.deepStrictEqual(daysOf(reqs), ['2024-01-30'])
     })
 
+    it('M1b 請求之日: 起訖所在之UTC日逐日(跨年、閏年2月29日、平年), 起訖同日為一日, 訖日以現在之前一個UTC日為上限, 起日晚於上限不請求', async function() {
+        //W28: 請求之日; 第846項: 日期之列舉改用wsemi之getTimeBetween(起訖相同回單項)
+        let o = { timeZone: 'UTC', timeRequestGap: 0 }
+        let cases = [
+            ['2023-12-31T23:59:59', '2024-01-02T00:00:00', ['2023-12-31', '2024-01-01', '2024-01-02']], //跨年
+            ['2020-02-28T00:00:00', '2020-03-01T00:00:00', ['2020-02-28', '2020-02-29', '2020-03-01']], //閏年
+            ['2023-02-28T12:00:00', '2023-03-01T12:00:00', ['2023-02-28', '2023-03-01']], //平年
+            ['2024-01-31T10:00:00', '2024-01-31T10:00:00', ['2024-01-31']], //起訖同一時刻
+            ['2024-01-31T00:00:00', '2024-01-31T23:59:59', ['2024-01-31']], //起訖同日
+            ['2024-02-04T00:00:00', '2024-02-09T00:00:00', ['2024-02-04']], //上限: 現在(02-05 03:00Z)之前一個UTC日
+        ]
+        for (let [ts, te, days] of cases) {
+            reqs = []
+            let r = await quiet(() => dm.downloadMetricsDetail(ep(), SYM, ts, te, o))
+            assert.deepStrictEqual(daysOf(reqs), days, `${ts} ${te}`)
+            assert.strictEqual(r.days, days.length)
+        }
+        //時區: 請求之日依UTC而非當地日(台北2024-01-01T07:59:59為UTC之2023-12-31)
+        reqs = []
+        await quiet(() => dm.downloadMetricsDetail(ep(), SYM, '2024-01-01T07:59:59', '2024-01-01T08:00:00', { timeZone: 'Asia/Taipei', timeRequestGap: 0 }))
+        assert.deepStrictEqual(daysOf(reqs), ['2023-12-31', '2024-01-01'])
+        //起日晚於上限: 不請求
+        reqs = []
+        let r = await dm.downloadMetricsDetail(ep(), SYM, '2024-02-05T00:00:00', '2024-02-05T00:00:00', o)
+        assert.deepStrictEqual([reqs, r.days, r.complete], [[], 0, true])
+        //上限為現在之前一個UTC日, 與現在之時分無關(當日尚未結束): 剛過午夜與將近午夜
+        for (let now of ['2024-02-05T00:00:01Z', '2024-02-05T23:59:59Z']) {
+            setNow(Date.parse(now))
+            reqs = []
+            await quiet(() => dm.downloadMetricsDetail(ep(), SYM, '2024-02-03T00:00:00', '2024-02-09T00:00:00', o))
+            assert.deepStrictEqual(daysOf(reqs), ['2024-02-03', '2024-02-04'], now)
+        }
+    })
+
+    it('M1c 請求之日(fetchMetricsDays): 年份0000~0099之日照列(0000為閏年, 0099之次日為0100); 超出0000~9999之時刻不請求', async function() {
+        //第846項: wsemi版超出年份0000~9999回[](舊版自寫之日迴圈照算為'-000001-06'之類之字串而請求); 公開入口之timeStart限0100年以後, 本案為內部函數之邊界
+        let fo = { retryTimes: 0, timeRetry: 0, timeRetryMax: 0, timeRequest: 5000 }
+        let fu = { timeRequestGap: 0 }
+        let run = async (s, e) => {
+            reqs = []
+            let r = await dm.fetchMetricsDays(ep(), SYM, Date.parse(`${s}Z`), Date.parse(`${e}Z`), fo, fu)
+            return [daysOf(reqs), r.days, r.missingDays, r.complete]
+        }
+        let leap = ['0000-02-28', '0000-02-29', '0000-03-01']
+        assert.deepStrictEqual(await run('0000-02-28T12:00:00', '0000-03-01T12:00:00'), [leap, 3, leap, true])
+        let turn = ['0099-12-31', '0100-01-01']
+        assert.deepStrictEqual(await run('0099-12-31T00:00:00', '0100-01-01T00:00:00'), [turn, 2, turn, true])
+        assert.deepStrictEqual(await run('-000001-06-01T00:00:00', '-000001-06-01T12:00:00'), [[], 0, [], true])
+        //非有限之起訖: 不請求(同舊版之日迴圈), 不拋錯
+        for (let [s, e] of [[NaN, T0], [T0, NaN], [T0, -Infinity]]) {
+            reqs = []
+            let r = await dm.fetchMetricsDays(ep(), SYM, s, e, fo, fu)
+            assert.deepStrictEqual([reqs.length, r.days, r.complete], [0, 0, true], `${s} ${e}`)
+        }
+    })
+
     it('M2 無檔(404)之日: 略過而不算失敗、不重試; 尚未結束之UTC日不請求; 請求之日皆無檔時回[]並印一行', async function() {
         //W28: 404為該日無檔; 只請求已結束之日(至現在之前一個UTC日)
         let r = await dm.downloadMetricsDetail(ep(), SYM, '2024-01-31T00:00:00', '2024-02-03T23:59:59', { timeZone: 'UTC' })

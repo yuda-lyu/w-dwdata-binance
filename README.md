@@ -211,6 +211,14 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
     - 資金費率函數之選項，與 K 線函數之 `opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`，只讀 `opt` 之自有屬性：加在 `Object.prototype` 之同名鍵不再被讀取(視為未給)。
     - `aggregateFunding` 之 `records` 各筆須為一般物件：類別實例、`Map`、`Date` 原被接受(以其屬性讀 `timeMs`、`rateText`)，現拒絕 `invalid records[<i>]: must be an object`；已撤銷之 Proxy 之訊息由 `must be a readable object` 改為 `must be an object`。
     - `opt.debug` 為 `true` 時，執行參數(資金費率之 `limit` 等與兩個同步函數之 `timeSyncInterval`)讀取時拋錯者(存取器)亦輸出警告(原只改用預設、不警告)。
+- **日期之判定改用 wsemi 之日期函數**(相對於 1.0.88；依賴 wsemi 1.9.97 以上；合法值之請求、檔案、console 輸出與回傳皆不變，只影響本套件不會寫出之損毀內容)：
+    - 分段檔末列之開始或結束時間為不存在之日期時刻(例如 `2024-02-30T00:00:00`、`24:00:00`)者視為末列殘缺而重抓(原只比對字面，解析時進位至次日)。
+    - 資金費率與 metrics 之月檔，任一列之時間字串為不存在之日期時刻者整檔不合格(原只比對字面，中間列照收)；月檔名之年份未滿 1000 者改依該年月檢查各列(原不檢查，任何月份之列皆收)。
+- **時間值之下限統一為 `1970-01-01T00:00:00Z`**(相對於 1.0.88)：幣安 API 之 `startTime`、`endTime` 為此時刻起之毫秒，更早者本即無效；古年份原另經時間函式庫靜默換成別的年份(例如 `'0099-12-31'` 自 1999-12-31 起下載)。公開函數之 `opt.dayStart`、`timeStart`、`timeEnd` 須同時滿足：文字帶四位數且為 1970 以後之年份；依該函數之 `timeZone` 換算之毫秒不為負(例如 `'1970-01-01T00:00:00'` 於預設之 `Asia/Taipei` 早於下限，`'1970-01-01T08:00:00'` 恰為下限)。下限以後之值，行為不變。
+    - `downloadData`、`downloadFunding`、`downloadMetrics` 之 `timeStart`、`timeEnd`：早於下限者於任何請求前拒絕。`downloadData` 之訊息為 `invalid timeStart`、`invalid timeEnd`；它原接受之其他寫法(例如 `'2023/11/14'`、`'Nov 14 2023'`)照舊，惟須帶四位數年份(`'1/2/20'` 之類兩位年份或無年份者拒絕；毫秒字串如 `'1700000000000'` 原被解為 1699 年，亦拒絕)。`downloadFunding`、`downloadMetrics` 之訊息由 `... YYYY-MM-DDTHH:mm:ss from the year 0100` 改為 `invalid timeStart: must be a time string YYYY-MM-DDTHH:mm:ss not earlier than 1970-01-01T00:00:00Z`(`timeEnd` 同)。
+    - 資金費率與 metrics 函數之 `opt.dayStart`(`saveFunding`、`syncFunding`、`aggregateFunding`、`saveMetrics`、`syncMetrics`、`aggregateMetrics`)：其 00:00 依 `timeZone` 早於下限者，於任何請求、建夾、寫檔前拒絕。`dayStart` 無效之訊息一律由 `invalid opt.dayStart: must be a date string YYYY-MM-DD` 改為 `invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z`。
+    - K 線函數之 `opt.dayStart`(`saveData`、`syncData`、`getIntervalPlan`)：依其對無效 `dayStart` 之既有處置改用預設 `'2020-01-01'`(含合併資料夾名中之 `_d20200101`)。
+    - 盤點：確認傳入之 `dayStart`、`timeStart`、`timeEnd` 皆在 1970 年以後；時區在 UTC 以東(含預設之 `Asia/Taipei`)者，`dayStart` 最早為 `'1970-01-02'`。
 
 ## Funding rate history
 
@@ -272,7 +280,7 @@ test()
 |---|---|
 | `endpoint` | `http` 或 `https` 網址 |
 | `symbol` | 非空字串 |
-| `timeStart`、`timeEnd` | `YYYY-MM-DDTHH:mm:ss`、存在之日期與時刻、年份 0100 以後，依 `opt.timeZone` 解讀。`timeEnd` 含至該秒之 `.999`，且不得早於 `timeStart` |
+| `timeStart`、`timeEnd` | `YYYY-MM-DDTHH:mm:ss`、存在之日期與時刻，依 `opt.timeZone` 解讀，不早於 `1970-01-01T00:00:00Z`。`timeEnd` 含至該秒之 `.999`，且不得早於 `timeStart` |
 | `name`、`type` | 單一資料夾名(儲存路徑之一段；規則與 K 線函數相同，見〈[Breaking changes](#breaking-changes)〉) |
 | `readFunding` 之 `fdData` | 非空字串且不含 NUL |
 | `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
@@ -287,7 +295,7 @@ test()
 | 選項 | 預設 | 適用 | 意義 | 給了而無效 |
 |---|---|---|---|---|
 | `timeZone` | `'Asia/Taipei'` | 五者 | 時間字串、月檔之分月、各根之界線 | 拒絕(決定資料口徑) |
-| `dayStart` | `'2020-01-01'` | `saveFunding`、`syncFunding`、`aggregateFunding` | `saveFunding`：首次下載之起始日(`YYYY-MM-DD`)；`aggregateFunding`：檢查時區偏移之期間起始日 | 拒絕(決定資料口徑) |
+| `dayStart` | `'2020-01-01'` | `saveFunding`、`syncFunding`、`aggregateFunding` | `saveFunding`：首次下載之起始日(`YYYY-MM-DD`，其 00:00 不早於 `1970-01-01T00:00:00Z`)；`aggregateFunding`：檢查時區偏移之期間起始日 | 拒絕(決定資料口徑) |
 | `fdData` | `'./data'` | `saveFunding`、`syncFunding` | 儲存之根資料夾 | 拒絕(決定寫入位置) |
 | `aggregateFrom` | `'auto'` | `aggregateFunding` | 同 K 線(`getIntervalPlan`) | 拒絕(決定資料口徑) |
 | `limit` | 1000 | `downloadFunding`、`saveFunding`、`syncFunding` | 每頁筆數，整數 2 ~ 1000 | 改用預設 |

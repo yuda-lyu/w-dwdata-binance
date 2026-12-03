@@ -268,6 +268,19 @@ describe('unit-metrics', function() {
             assert.ok(Date.parse(`${t.replace(' ', 'T')}Z`) >= Date.parse('2024-03-01T00:00:00Z'), `前提: ${t}被進位至03-01`)
             assert.deepStrictEqual(dm.parseMetricsCsv(`${HEAD}\n${t}${ok3.slice(19)}`, 'TESTUSDT', '2024-03-01'), { ok: false, reason: 'time' }, t)
         }
+        //第846項: 存在與否改以wsemi之istime判定; 平年之02-29(進位為03-01)、秒60、分60拒; 閏年與年份0000~0099之日照收
+        for (let t of ['2023-02-29 00:10:00', '2024-03-01 00:00:60', '2024-03-01 00:60:00']) {
+            let day = t.startsWith('2023') ? '2023-03-01' : '2024-03-01'
+            assert.deepStrictEqual(dm.parseMetricsCsv(`${HEAD}\n${t}${synthLine(day, 2).slice(19)}`, 'TESTUSDT', day), { ok: false, reason: 'time' }, t)
+        }
+        //百年非閏年之02-29與小月之31日(Date.parse進位至次月1日, 落在該日內)
+        for (let [t, day] of [['1900-02-29', '1900-03-01'], ['2100-02-29', '2100-03-01'], ['2024-04-31', '2024-05-01'], ['2024-06-31', '2024-07-01']]) {
+            assert.deepStrictEqual(dm.parseMetricsCsv(`${HEAD}\n${t} 00:05:00${synthLine('2024-03-01', 2).slice(19)}`, 'TESTUSDT', day), { ok: false, reason: 'time' }, t)
+        }
+        for (let day of ['2024-02-29', '2000-02-29', '0000-02-29', '0050-03-04', '0100-01-01', '9999-12-31']) {
+            let r = dm.parseMetricsCsv(`${HEAD}\n${day} 00:05:00${synthLine('2024-03-01', 3).slice(19)}`, 'TESTUSDT', day)
+            assert.deepStrictEqual([r.ok, r.rows.length, r.rows[0].timeMs], [true, 1, Date.parse(`${day}T00:05:00Z`)], day)
+        }
     })
 
     it('R4 parseMetricsZip: zip不合格為reason zip; 合格之zip依CSV判定; 解壓上限為LIMIT_CSV_BYTES', function() {
@@ -459,7 +472,12 @@ describe('unit-metrics', function() {
         assert.throws(() => agg([ok], '1hr', 'UTC'), msgOf('invalid opt: must be a readable object'))
         assert.throws(() => agg([ok], '1hr', revoked()), msgOf('invalid opt: must be a readable object'))
         assert.throws(() => agg([ok], '1hr', { timeZone: 8 }), msgOf('invalid opt.timeZone: must be a non-empty string'))
-        assert.throws(() => agg([ok], '1hr', { dayStart: '2024-13-01' }), msgOf('invalid opt.dayStart: must be a date string YYYY-MM-DD'))
+        let mDay = msgOf('invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z')
+        for (let v of ['2024-13-01', '0000-01-01', '0099-12-31', '0075-01-01', '0100-01-01', '1969-12-31']) {
+            assert.throws(() => agg([ok], '1hr', { dayStart: v, timeZone: 'UTC' }), mDay, v)
+        }
+        assert.throws(() => agg([ok], '1hr', { dayStart: '1970-01-01' }), mDay, '台北之1970-01-01T00:00早於下限')
+        assert.strictEqual(agg([ok], '1hr', { dayStart: '1970-01-01', timeZone: 'UTC' }).length, 1, '下限照用')
         assert.throws(() => agg([ok], '1hr', { aggregateFrom: 'x' }), /^Error: invalid opt\.aggregateFrom: must be one of auto, none, /)
         //檢測之順序: opt之選項先於records(同aggregateFunding)
         assert.throws(() => agg('x', '1hr', { timeZone: 8 }), msgOf('invalid opt.timeZone: must be a non-empty string'))
@@ -483,9 +501,15 @@ describe('unit-metrics', function() {
             await rej(dl(ep, v, '2024-01-01T00:00:00', '2024-01-01T00:00:00'), SEG('symbol'), v)
         }
         await rej(dl(ep, 'a\0b', '2024-01-01T00:00:00', '2024-01-01T00:00:00'), 'invalid symbol: must not contain a NUL character')
-        for (let v of ['2024-01-01', '2024-02-30T00:00:00', '0099-12-31T23:59:59', 1704067200000]) {
-            await rej(dl(ep, 'BTCUSDT', v, '2024-01-01T00:00:00'), 'invalid timeStart: must be a time string YYYY-MM-DDTHH:mm:ss from the year 0100', String(v))
-            await rej(dl(ep, 'BTCUSDT', '2024-01-01T00:00:00', v), 'invalid timeEnd: must be a time string YYYY-MM-DDTHH:mm:ss from the year 0100', String(v))
+        let mT = (n) => `invalid ${n}: must be a time string YYYY-MM-DDTHH:mm:ss not earlier than 1970-01-01T00:00:00Z`
+        for (let v of ['2024-01-01', '2024-02-30T00:00:00', '0099-12-31T23:59:59', '0075-06-15T00:00:00', '1969-12-31T23:59:59', 1704067200000]) {
+            await rej(dl(ep, 'BTCUSDT', v, '2024-01-01T00:00:00'), mT('timeStart'), String(v))
+            await rej(dl(ep, 'BTCUSDT', '2024-01-01T00:00:00', v), mT('timeEnd'), String(v))
+        }
+        //只有換算判定擋得到(台北、+08:00之1970-01-01T00:00為負值)與只有文字判定擋得到(西偏之1969-12-31T23:00為正值)
+        for (let [v, opt] of [['1970-01-01T00:00:00', undefined], ['1970-01-01T00:00:00', { timeZone: '+08:00' }], ['1969-12-31T23:00:00', { timeZone: 'Etc/GMT+5' }]]) {
+            await rej(dl(ep, 'BTCUSDT', v, '2024-01-01T00:00:00', opt), mT('timeStart'), v)
+            await rej(dl(ep, 'BTCUSDT', '2024-01-01T00:00:00', v, opt), mT('timeEnd'), v)
         }
         await rej(dl(ep, 'BTCUSDT', '2024-01-02T00:00:00', '2024-01-01T23:59:59'), 'invalid timeEnd: must not be earlier than timeStart')
         await rej(dl(ep, 'BTCUSDT', '2024-01-01T00:00:00', '2024-01-01T00:00:00', [1]), 'invalid opt: must be a readable object')
@@ -496,7 +520,10 @@ describe('unit-metrics', function() {
         let sv = (o, s = 'BTCUSDT', nm = 'BTC') => wdd.saveMetrics(nm, 'metrics', ep, s, { fdData, ...o })
         let sy = (o, s = 'BTCUSDT', nm = 'BTC') => wdd.syncMetrics(nm, 'metrics', ep, s, { fdData, ...o })
         let cases = [
-            [{ dayStart: '2024-1-1' }, 'invalid opt.dayStart: must be a date string YYYY-MM-DD'],
+            [{ dayStart: '2024-1-1' }, 'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'],
+            [{ dayStart: '0099-12-31' }, 'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'],
+            [{ dayStart: '1969-12-31', timeZone: 'UTC' }, 'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'],
+            [{ dayStart: '1970-01-01' }, 'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'],
             [{ timeZone: '' }, 'invalid opt.timeZone: must be a non-empty string'],
             [{ fdData: '' }, 'invalid opt.fdData: must be a non-empty string'],
             [{ fdData: 7 }, 'invalid opt.fdData: must be a non-empty string'],
