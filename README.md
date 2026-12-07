@@ -22,7 +22,23 @@ A download tool for binace.
 ## API 一覽
 <!-- wpt:api:start files=WDwdataBinace.mjs -->
 
-無公開 API 說明
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WDwdataBinace().downloadData | endpoint, symbol, timeStart, timeEnd, interval, [opt], [opt.timeZone], [opt.proxy], [opt.useConvertToCsv], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog] | 下載指定時間區間內的 K 線數據(Kline)，並可選擇轉為 CSV 格式輸出。 |
+| WDwdataBinace().saveData | name, type, endpoint, symbol, interval, [opt], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.proxy], [opt.useConvertToCsv], [opt.timeGrace], [opt.timeBudget], [opt.useDryRun], [opt.useShowLog], [opt.aggregateFrom], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.netFailTimes], [opt.noDataTimes], [opt.timeNoData], [opt.useResetGaps] | 根據指定的時間範圍與設定，自動抓取並儲存指定時長的幣種 K 線資料（Kline）。 |
+| WDwdataBinace().syncData | name, type, endpoint, symbol, [opt], [opt.dayStart], [opt.interval], [opt.aggregateFrom], [opt.timeZone], [opt.fdData], [opt.proxy], [opt.useConvertToCsv], [opt.timeGrace], [opt.timeSyncInterval], [opt.useShowLog], [opt.debug], [opt.funLog], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.netFailTimes], [opt.noDataTimes], [opt.timeNoData] | 建立一個定時同步資料的任務，定期呼叫 saveData 以抓取與儲存幣種 K 線資料。 |
+| WDwdataBinace().getIntervalPlan | interval, [opt], [opt.aggregateFrom], [opt.timeZone], [opt.dayStart] | 依週期鍵、時區與opt.aggregateFrom決定取得方式(直接下載原生週期或由較短之原生週期合併)、存檔資料夾名與基底週期。 |
+| WDwdataBinace().readGaps | fdData, name, type, folder | 讀取某資料夾之暫無數據('pending')與已標註缺根('nodata')之各根(讀該資料夾之紀錄檔'_gaps.json')，不連網、不寫檔。 |
+| WDwdataBinace().downloadFunding | endpoint, symbol, timeStart, timeEnd, [opt], [opt.proxy], [opt.timeZone], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載指定時間區間內之永續合約資金費率歷史(例如幣安'https://fapi.binance.com/fapi/v1/fundingRate')，回傳各筆。 |
+| WDwdataBinace().saveFunding | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載並儲存永續合約之資金費率歷史，可自上次已存之末筆續抓(重跑不重複、不遺漏)。 |
+| WDwdataBinace().syncFunding | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeSyncInterval], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 建立一個定時同步資金費率之任務，定期呼叫 saveFunding(自已存之末筆續抓)。可啟動與停止。 |
+| WDwdataBinace().readFunding | fdData, name, type, [opt], [opt.timeZone] | 讀取已存之資金費率(saveFunding之資料夾'&lt;fdData>/&lt;name>/&lt;type>/fundingRate/'之各月檔)，不連網、不寫檔。 |
+| WDwdataBinace().aggregateFunding | records, interval, [opt], [opt.timeZone], [opt.aggregateFrom], [opt.dayStart] | 依週期彙整資金費率：某根之資金費率 = 結算時刻落在該根[開始, 結束)內之各筆之和與筆數(含特別資金費率；只要一般者請先依rateType篩選)，各根之界線與同一組 interval、opt 之 saveData 之K線相同(見getIntervalPlan)：直接下載者以交易所之UTC格線起訖(1week開於週一UTC 00:00)，合併者以opt.timeZone(固定偏移)之界線起訖。 |
+| WDwdataBinace().downloadMetrics | endpoint, symbol, timeStart, timeEnd, [opt], [opt.proxy], [opt.timeZone], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載指定時間區間內之幣安USDⓈ-M合約之metrics歷史(公開資料檔，例如'https://data.binance.vision/data/futures/um/daily/metrics')，回傳各筆。 |
+| WDwdataBinace().saveMetrics | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載並儲存幣安USDⓈ-M合約之metrics歷史(公開資料檔之日檔)，可自上次已存之末筆續抓(重跑不重複、不遺漏已取得之日)。 |
+| WDwdataBinace().syncMetrics | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeSyncInterval], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 建立一個定時同步metrics之任務，定期呼叫 saveMetrics(自已存之末筆續抓)。可啟動與停止。 |
+| WDwdataBinace().readMetrics | fdData, name, type, [opt], [opt.timeZone] | 讀取已存之metrics(saveMetrics之資料夾'&lt;fdData>/&lt;name>/&lt;type>/metrics/'之各月檔)，不連網、不寫檔。 |
+| WDwdataBinace().aggregateMetrics | records, interval, [opt], [opt.timeZone], [opt.aggregateFrom], [opt.dayStart] | 依週期彙整metrics(各筆為5分鐘之快照)：某根之各欄 = create_time落在該根[開始, 結束)內、該欄有值之各筆中時刻最晚者之值(即該根結束前最近之快照；某欄於該根內皆無值者為null)，各根之界線與同一組 interval、opt 之 saveData 之K線相同(見readBarGrid、getIntervalPlan)：直接下載者以交易所之UTC格線起訖(1week開於週一UTC 00:00)，合併者以opt.timeZone(固定偏移)之界線起訖。 |
 
 <!-- wpt:api:end -->
 
