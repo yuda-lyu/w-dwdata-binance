@@ -8,8 +8,23 @@ A download tool for binace.
 [![npm download](https://img.shields.io/npm/dm/w-dwdata-binance.svg)](https://npmjs.org/package/w-dwdata-binance) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-dwdata-binance.svg)](https://www.jsdelivr.com/package/npm/w-dwdata-binance)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-dwdata-binance/global.html).
+## 定位
+幣安行情(K線、資金費率、持倉量與多空比)之下載、同步與週期彙整工具
+
+## 何時用 / 不適用
+- 適用:把幣安之 K 線(含溢價指數 K 線)下載為本機分段 CSV 並定時續抓(`saveData`、`syncData`),請求失敗時重試,交易所沒有之棒另行標註.
+- 適用:K 線週期之原生格線與指定時區之界線不對齊時(例:台北之日線),改下載較小之原生週期後合併(`getIntervalPlan` 可先查取得方式,不連網).
+- 適用:取得 USDⓈ-M 合約之資金費率歷史(`downloadFunding` 等),以及持倉量、多空比等 metrics 歷史(`downloadMetrics` 等,取自公開資料檔),並依週期彙整.
+- 不適用:下單、取消與查詢帳戶等交易操作,請用 `w-exchange-binance`.
+- 不適用:技術指標之計算,請用 `w-data-trade`.
+- 不適用:WebSocket 即時推播與逐筆成交;本套件只以 HTTP GET 取公開端點與公開資料檔之資料.
+
+## API 一覽
+<!-- wpt:api:start files=WDwdataBinace.mjs -->
+
+無公開 API 說明
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -54,6 +69,41 @@ test()
 //get BTC price ts[2020-01-02T12:00:00] -> te[2020-01-02T12:59:59] finish
 //get BTC price ts[2020-01-02T13:00:00] -> te[2020-01-02T13:59:59] downloading...
 //continuing...
+```
+
+## 用法
+以不連網之函數示範;下列資金費率為示意值,實際紀錄取自 `downloadFunding` 或 `readFunding`.
+
+```alias
+import WDwdataBinace from 'w-dwdata-binance/src/WDwdataBinace.mjs'
+
+let wdd = WDwdataBinace()
+
+//查某週期於指定時區之取得方式: 台北之日線由8hr合併3根
+let plan = wdd.getIntervalPlan('1day', { timeZone: 'Asia/Taipei' })
+console.log(plan.mode, plan.base, plan.count, plan.key)
+// => aggregate 8hr 3 1day_tz+0800_d20200101_from8hr
+
+//依週期彙整資金費率(UTC之日)
+let records = [
+    { timeMs: Date.parse('2024-01-01T00:00:00Z'), rateText: '0.0001' },
+    { timeMs: Date.parse('2024-01-01T08:00:00Z'), rateText: '0.0002' },
+    { timeMs: Date.parse('2024-01-01T16:00:00Z'), rateText: '-0.00005' },
+]
+console.log(wdd.aggregateFunding(records, '1day', { timeZone: 'UTC' }))
+// => [
+// =>   {
+// =>     time: '2024-01-01T00:00:00',
+// =>     timeMs: 1704067200000,
+// =>     sum: 0.00025,
+// =>     sumText: '0.00025',
+// =>     count: 3
+// =>   }
+// => ]
+
+//下載與定時續抓(需連網):
+//let rs = await wdd.downloadFunding('https://fapi.binance.com/fapi/v1/fundingRate', 'BTCUSDT', '2024-01-01T00:00:00', '2024-01-03T23:59:59', { timeZone: 'UTC' })
+//wdd.syncData('BTC', 'price', 'https://api.binance.com/api/v3/klines', 'BTCUSDT', { interval: '1hr' }).run()
 ```
 
 ## HTTP and proxy
@@ -450,3 +500,6 @@ test()
 | `https://www.binance.com/fapi/v1/marketKlines`(見 `g-pBTCUSDT.mjs`) | `pBTCUSDT` |
 
 2026-11-30 實測兩者於 BTCUSDT 之各欄逐位相同：4h 2024-01-01 ~ 01-03(18 根)、1h 2020-01-06 ~ 01-07(48 根)、4h 2019-12-20 ~ 12-27(24 根，首根開於 2019-12-24 00:00 UTC)。
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-dwdata-binance/global.html).
