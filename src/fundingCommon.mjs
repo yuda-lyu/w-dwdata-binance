@@ -2,9 +2,9 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import { FETCH_OPTS } from './requestKlines.mjs'
-import { getOffsets } from './intervals.mjs'
+import { readDayStart, readTimeZone } from './intervals.mjs'
 import { checkStr } from './checkPaths.mjs'
-import { isTimeText, isTimeMs, isDayStart, readTimeSyncInterval } from './opts.mjs'
+import { isTimeText, isTimeMs, readTimeSyncInterval } from './opts.mjs'
 
 
 //資金費率各函數共用之欄位格式、參數檢測與選項讀取(內部使用); 失敗訊息依'invalid <名稱>: must <規則>'且不帶輸入值
@@ -39,9 +39,8 @@ let checkEndpoint = (v) => {
     }
 }
 
-//DESC_TIME, DESC_DAY, 時間值與起始日之規則描述(時間下限見opts.mjs)
+//DESC_TIME, 時間值之規則描述(時間下限見opts.mjs; 起始日之描述DESC_DAY見intervals.mjs)
 let DESC_TIME = 'a time string YYYY-MM-DDTHH:mm:ss not earlier than 1970-01-01T00:00:00Z'
-let DESC_DAY = 'a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'
 
 //checkTime, 一般參數: 'YYYY-MM-DDTHH:mm:ss'且為存在之日期與時刻, 通過時間下限之文字判定
 let checkTime = (v, name) => {
@@ -57,24 +56,7 @@ let checkTimeMs = (ms, name) => {
     }
 }
 
-//以下為決定資料口徑之選項(寫入目標opt.fdData見checkPaths.mjs之readFdData): 經getReader所得之rd以rd.strict讀取, undefined與null視為未給, 給了而無效即拋(改用預設會使資料靜默錯置、缺漏或寫到他處), 讀取拋錯亦為無效
-
-
-//readTimeZone, 時區(未給為'Asia/Taipei'; 非字串或空字串、讀取拋錯即拋'invalid opt.timeZone: must be a non-empty string', 其餘檢測同getOffsets);
-//給了dayStart者(readDayStart之回傳), 時區通過後另做其換算判定(00:00依該時區不早於1970-01-01T00:00:00Z), 不過即拋opt.dayStart之訊息
-let readTimeZone = (rd, dayStart) => {
-    let v = rd.strict('timeZone', 'Asia/Taipei', isestr, 'a non-empty string')
-    getOffsets(v, dayStart)
-    if (dayStart !== undefined && !isDayStart(dayStart, v)) {
-        throw new Error(`invalid opt.dayStart: must be ${DESC_DAY}`)
-    }
-    return v
-}
-
-//readDayStart, 起始日(未給為'2020-01-01'); 此處只做文字判定, 換算判定須timeZone, 由其後之readTimeZone為之
-let readDayStart = (rd) => {
-    return rd.strict('dayStart', '2020-01-01', isDayStart, DESC_DAY)
-}
+//決定資料口徑之選項opt.dayStart與opt.timeZone(readDayStart、readTimeZone)見intervals.mjs: 經getReader所得之rd以rd.strict讀取, undefined與null視為未給, 給了而無效即拋(改用預設會使資料靜默錯置、缺漏或寫到他處), 讀取拋錯亦為無效; 寫入目標opt.fdData見checkPaths.mjs之readFdData
 
 
 //DESC_OPTS, 執行參數於opt.debug警告之種類描述

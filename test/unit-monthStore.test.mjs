@@ -114,6 +114,130 @@ describe('unit-monthStore', function() {
             assert.throws(() => ms.readMonthRows(fd, TZ, store), (e) => e.message === `invalid ${side.label} file: ${FEB}.csv`)
         })
 
+        it(`MS9 ${side.label}: 月檔之資料夾為目錄連結(junction)時視為存在: listMonthTags、scanMonths、readMonthRows 與直接路徑之結果相同(不當成空而每次從頭重抓), mergeMonth 寫入連結指向之資料夾`, function() {
+            //W33、W36(P1): 判定資料夾是否存在一律跟進連結; 修前 fsIsFolder 不跟進連結, 連結被當成不存在
+            let store = side.store()
+            let { fd, sc, febRows } = setup(side, 'ms9')
+            let lk = path.join(fdRoot, side.label, 'ms9-link')
+            fs.rmSync(lk, { recursive: true, force: true })
+            fs.symlinkSync(fd, lk, 'junction')
+            try {
+                assert.notStrictEqual(fs.realpathSync.native(lk).toLowerCase(), lk.toLowerCase(), '前提: 確為目錄連結')
+                assert.deepStrictEqual(ms.listMonthTags(lk), [FEB, MAR])
+                let sl = ms.scanMonths(lk, TZ, store)
+                assert.deepStrictEqual(sl, sc, '與直接路徑之掃描相同(續抓之起點與不合格之較新月檔)')
+                assert.strictEqual(sl.cursor.timeMs, store.msOfNew(febRows[2]))
+                fs.rmSync(path.join(fd, `${MAR}.csv`)) //3月之不合格檔移除後, 2月檔經連結讀得
+                assert.strictEqual(ms.readMonthRows(lk, TZ, store).length, 3)
+                //mergeMonth: 經連結寫入指向之資料夾, 既有各列原樣保留
+                let add = side.newOf(t('2024-02-20T00:00:00'), 9)
+                let r = ms.mergeMonth(lk, FEB, [add], TZ, store)
+                assert.deepStrictEqual([r.n, r.added], [4, 1])
+                assert.strictEqual(fs.readFileSync(path.join(fd, `${FEB}.csv`), 'utf8').split('\n').length, 4)
+                assert.strictEqual(ms.readMonthRows(fd, TZ, store).length, 4)
+            }
+            finally {
+                fs.rmdirSync(lk) //只拆連結
+            }
+            assert.strictEqual(fs.existsSync(path.join(fd, `${FEB}.csv`)), true, '連結目標完好')
+        })
+
+        it(`MS10 ${side.label}: 資料夾建不起來(其路徑之上層為檔案)時 mergeMonth 以固定訊息拋(不帶路徑), 不寫檔; saveMonthRows 回 saveError`, function() {
+            //W33、W36(P1): 建夾之結果須檢查, 建不起來即以固定訊息失敗(修前不檢查, 到寫檔才以含路徑之系統錯誤失敗)
+            let store = side.store()
+            let base = path.join(fdRoot, side.label, 'ms10')
+            fs.rmSync(base, { recursive: true, force: true })
+            fs.mkdirSync(base, { recursive: true })
+            fs.writeFileSync(path.join(base, 'blocker'), 'SECRET-CONTENT')
+            let fd = path.join(base, 'blocker', 'sub')
+            let add = side.newOf(t('2024-02-20T00:00:00'), 9)
+            assert.throws(() => ms.mergeMonth(fd, FEB, [add], TZ, store), (err) => err.message === 'failed to create the data folder')
+            assert.deepStrictEqual(fs.readdirSync(base), ['blocker'])
+            assert.strictEqual(fs.readFileSync(path.join(base, 'blocker'), 'utf8'), 'SECRET-CONTENT')
+            let w = quiet(() => ms.saveMonthRows(fd, [add], TZ, store, { cursor: null, invalidNewer: [] }, t('2024-02-01T00:00:00'), true))
+            assert.deepStrictEqual([w.saveError, w.saveErrorMs, w.segments, w.added], [true, t('2024-02-20T00:00:00'), [], 0])
+        })
+
+        it(`MS11 ${side.label}: 不合格月檔之刪除遇占用類錯誤(EBUSY)有界重試後成功; 重試用盡仍失敗者保留該檔並印 can not remove file(不拋)`, function() {
+            //W33、W19、W29(BN9): 刪除經 wsemi fsDeleteFileSafe(占用類錯誤有界重試; 同步阻塞等待, 本套件為排程批次工具, 可接受)
+            let store = side.store()
+            let unlink0 = fs.unlinkSync
+            let calls = 0
+            let busy = (n) => {
+                calls = 0
+                fs.unlinkSync = (p, ...a) => {
+                    if (path.basename(String(p)) === `${MAR}.csv` && calls++ < n) {
+                        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+                    }
+                    return unlink0(p, ...a)
+                }
+            }
+            try {
+                //前2次占用: 重試後成功
+                let a = setup(side, 'ms11a')
+                busy(2)
+                quiet(() => ms.saveMonthRows(a.fd, [a.febRows[2]], TZ, store, a.sc, store.msOfNew(a.febRows[2]), true))
+                assert.deepStrictEqual([calls, fs.existsSync(path.join(a.fd, `${MAR}.csv`))], [3, false], '第3次嘗試成功, 檔已刪')
+                //每次皆占用: 用盡後保留, 不拋
+                let b = setup(side, 'ms11b')
+                busy(1000)
+                let logs = []
+                let log = console.log
+                console.log = (...args) => {
+                    logs.push(args.map((v) => (v instanceof Error ? v.message : String(v))).join(' '))
+                }
+                try {
+                    ms.saveMonthRows(b.fd, [b.febRows[2]], TZ, store, b.sc, store.msOfNew(b.febRows[2]), true)
+                }
+                finally {
+                    console.log = log
+                }
+                assert.strictEqual(fs.readFileSync(path.join(b.fd, `${MAR}.csv`), 'utf8'), 'garbage', '用盡後保留')
+                assert.ok(calls >= 2, `重試過: ${calls}`)
+                assert.strictEqual(logs.filter((v) => v.indexOf('can not remove file') >= 0).length, 1)
+                assert.ok(logs.some((v) => v.indexOf('failed to remove the month file') >= 0), '固定訊息')
+            }
+            finally {
+                fs.unlinkSync = unlink0
+            }
+        })
+
+        it(`MS12 ${side.label}: 月檔寫入遇占用類錯誤(EBUSY)有界重試後成功, 重試用盡以固定訊息拋(不帶路徑, 錯誤碼於 code), 目標維持原內容且不留暫存檔`, function() {
+            //W33(P4): 原子寫入經 wsemi fsWriteTextAtomic(同夾暫存檔再改名, 占用類錯誤有界重試)
+            let store = side.store()
+            let { fd, febRows } = setup(side, 'ms12')
+            let fp = path.join(fd, `${FEB}.csv`)
+            let before = fs.readFileSync(fp, 'utf8')
+            let add = side.newOf(t('2024-02-20T00:00:00'), 9)
+            let rename0 = fs.renameSync
+            let calls = 0
+            let busy = (n) => {
+                calls = 0
+                fs.renameSync = (a, b) => {
+                    if (path.basename(String(b)) === `${FEB}.csv` && calls++ < n) {
+                        throw Object.assign(new Error(`busy ${a}`), { code: 'EBUSY' })
+                    }
+                    return rename0(a, b)
+                }
+            }
+            try {
+                busy(2)
+                let r = ms.mergeMonth(fd, FEB, [add], TZ, store)
+                assert.deepStrictEqual([r.added, calls], [1, 3], '第3次嘗試成功')
+                assert.strictEqual(fs.readFileSync(fp, 'utf8').split('\n').length, febRows.length + 1)
+                let after = fs.readFileSync(fp, 'utf8')
+                busy(1000)
+                let add2 = side.newOf(t('2024-02-21T00:00:00'), 10)
+                assert.throws(() => ms.mergeMonth(fd, FEB, [add2], TZ, store), (err) => err.message === 'failed to write the month file' && err.code === 'EBUSY' && !err.message.includes(fd))
+                assert.strictEqual(fs.readFileSync(fp, 'utf8'), after, '目標維持原內容')
+                assert.deepStrictEqual(fs.readdirSync(fd).filter((n) => !/^\d{14}\.csv$/.test(n)), [], '不留暫存檔')
+                assert.notStrictEqual(before, after)
+            }
+            finally {
+                fs.renameSync = rename0
+            }
+        })
+
     }
 
     it('MS5 monthBounds: 起訖為該月與次月之1日00:00(依timeZone); 跨年、閏年2月; 固定偏移逐月同獨立算式; 有日光節約之時區相鄰兩月首尾相接', function() {

@@ -87,15 +87,21 @@ let syncFunding = (name, type, endpoint, symbol, opt = {}) => {
             })
     }
 
+    //run, 已啟動時不重複建立計時器(重複呼叫令前一個計時器失去引用而stop停不掉)
     let run = () => {
+        if (t !== null) {
+            return
+        }
         core()
         t = setInterval(() => {
             core()
         }, timeSyncInterval)
     }
 
+    //stop, 停止後可再次run
     let stop = () => {
         clearInterval(t)
+        t = null
     }
 
     return {

@@ -10,8 +10,11 @@ import trim from 'lodash-es/trim.js'
 import sep from 'wsemi/src/sep.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { getIntervals, ANCHOR_SEC } from './intervals.mjs'
-import readIntOpt from './opts.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { checkPathRoot, checkPathName } from './checkPaths.mjs'
 
 
@@ -42,15 +45,22 @@ let GAP_INT_OPTS = [
  * @returns {Object} 回傳物件 { noDataTimes, timeNoData, useResetGaps }
  */
 let getGapOpts = (opt = {}) => {
+    return readGapOpts(getOptReader('w-dwdata-binance getGapOpts', opt))
+}
+
+/**
+ * 以讀取函數取得標註缺根之選項(內部使用；saveData、syncData於入口取得rd後共用)，判定同getGapOpts：noDataTimes與timeNoData為決定資料口徑之嚴格鍵(rd.strictInt)，給了而無效即拋(訊息不帶輸入值)；opt本身給了而非一般物件亦拋'invalid opt: must be a readable object'。useResetGaps只有true為啟用，其餘視為未給(不拋)。
+ *
+ * @function readGapOpts
+ * @param {Function} rd - 呼叫端於入口以getReader(或getNetReader)取得之讀取函數
+ * @returns {Object} 回傳物件 { noDataTimes, timeNoData, useResetGaps }
+ */
+let readGapOpts = (rd) => {
     let r = {}
     for (let [k, def, spec, text] of GAP_INT_OPTS) {
-        let o = readIntOpt(opt, k, spec)
-        if (o.state === 'invalid') {
-            throw new Error(`invalid opt.${k}: must be ${text}`)
-        }
-        r[k] = o.state === 'ok' ? o.value : def
+        r[k] = rd.strictInt(k, def, spec, text)
     }
-    r.useResetGaps = get(opt, 'useResetGaps') === true
+    r.useResetGaps = rd('useResetGaps', false, (v) => v === true, 'true', 'false')
     return r
 }
 
@@ -477,24 +487,14 @@ let openGapStore = (fd, meta) => {
             }
             if (es.length === 0) {
                 if (fsIsFile(fp)) {
-                    fs.unlinkSync(fp)
+                    chkFsResult(fsDeleteFileSafe(fp), 'failed to delete the gap record file') //占用類錯誤由wsemi有界重試(同步等待, 本套件為排程批次工具, 可接受); 失敗拋固定訊息(不帶路徑, 錯誤碼於err.code)
                 }
             }
             else {
                 let lines = map(es, (e) => `    ${JSON.stringify(e.rg)}`)
                 let text = `{\n  "v": 1,\n  "interval": ${JSON.stringify(interval)},\n  "timeZone": ${JSON.stringify(timeZone)},\n  "ranges": [\n${lines.join(',\n')}\n  ]\n}`
-                //原子寫入: 先寫暫存檔(名稱不符紀錄檔之格式, 不會被當成紀錄或分段)再改名, 讀者不會讀到寫一半之檔
-                let fpTmp = `${fp}.${process.pid}.tmp`
-                try {
-                    fs.writeFileSync(fpTmp, text, 'utf8')
-                    fs.renameSync(fpTmp, fp)
-                }
-                catch (err) {
-                    if (fsIsFile(fpTmp)) {
-                        fs.unlinkSync(fpTmp)
-                    }
-                    throw err
-                }
+                //原子寫入: wsemi之fsWriteTextAtomic先寫同夾暫存檔(名稱不符紀錄檔之格式, 不會被當成紀錄或分段)再改名, 讀者不會讀到寫一半之檔; 失敗拋固定訊息
+                chkFsResult(fsWriteTextAtomic(fp, text), 'failed to write the gap record file')
             }
             needWrite = false
             invalid = false
@@ -625,5 +625,5 @@ let readGaps = (fdData, name, type, folder) => {
 }
 
 
-export { getGapOpts, gridOpens, GAP_FILE, fpGapsOf, parseGapFile, openGapStore, applyAttempt, readCsvOpens, readGaps }
+export { getGapOpts, readGapOpts, gridOpens, GAP_FILE, fpGapsOf, parseGapFile, openGapStore, applyAttempt, readCsvOpens, readGaps }
 export default readGaps

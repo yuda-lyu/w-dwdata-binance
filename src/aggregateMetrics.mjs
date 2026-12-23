@@ -13,7 +13,7 @@ ot.extend(utc)
 ot.extend(timezone)
 
 
-//snapRecords, 檢測各筆並取出轉換後之值(每欄只讀一次): 各筆須為一般物件(wsemi isPlainObj), timeMs為安全整數(數字或數字字串)且各筆相異, 各數值欄為有限數或未給(undefined、null視為無值)
+//snapRecords, 檢測各筆並取出轉換後之值(每欄只讀一次): 各筆須為一般物件(wsemi isPlainObj), timeMs為毫秒時間戳之整數(數字或數字字串; 範圍同wsemi iseint之'timestamp', 即-62167219200000至253402300799999, 微秒等過大之值拒收)且各筆相異, 各數值欄為有限數或未給(undefined、null視為無值)
 let snapRecords = (records) => {
     if (!Array.isArray(records)) {
         throw new Error('invalid records: must be an array')
@@ -34,8 +34,8 @@ let snapRecords = (records) => {
         catch (err) {
             throw new Error(`invalid records[${i}]: must be a readable object`)
         }
-        if (!iseint(timeMs)) {
-            throw new Error(`invalid records[${i}].timeMs: must be a safe integer`)
+        if (!iseint(timeMs, { use: 'timestamp' })) {
+            throw new Error(`invalid records[${i}].timeMs: must be an integer millisecond timestamp from -62167219200000 to 253402300799999`)
         }
         timeMs = Number(timeMs)
         if (seen.has(timeMs)) {

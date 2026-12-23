@@ -1,5 +1,5 @@
 import assert from 'assert'
-// import WDwdataBinace from '../src/WDwdataBinace.mjs'
+// import WDwdataBinance from '../src/WDwdataBinance.mjs'
 
 
 describe('all', function() {

@@ -16,9 +16,9 @@ let checkStr = (v, name) => {
     }
 }
 
-//checkPathRoot, 根資料夾路徑(fdData): 非空字串且不含NUL; 為使用端指定之路徑, 可含分隔字元與'..'
+//checkPathRoot, 根資料夾路徑(fdData): 非空字串、不為純空白(經path.resolve會成為名稱為空白之資料夾)且不含NUL; 為使用端指定之路徑, 可含分隔字元與'..'
 let checkPathRoot = (v, name) => {
-    let msg = chkPath(v, name)
+    let msg = chkPath(v, name, { nonBlank: true })
     if (msg !== '') {
         throw new Error(msg)
     }
@@ -32,11 +32,9 @@ let checkPathName = (v, name) => {
     }
 }
 
-//readFdData, K線與資金費率函數之opt.fdData(決定寫入目標, 單一判定): 以rd.strict取值(undefined與null視為未給, 用'./data'; 讀取拋錯即拋'invalid opt.fdData: must be a non-empty string'), 再以checkPathRoot出非字串或空字串與含NUL之分層訊息; 給了而無效即拋, 不改用預設(改用預設會使資料寫到使用端未預期之處)
+//readFdData, K線與資金費率函數之opt.fdData(決定寫入目標, 單一判定): 以wsemi之rd.strictPath取值與判定(判定同checkPathRoot; undefined與null視為未給, 用'./data'; 讀取拋錯即拋'invalid opt.fdData: must be a non-empty string'); 給了而無效即拋, 不改用預設(改用預設會使資料寫到使用端未預期之處)
 let readFdData = (rd) => {
-    let v = rd.strict('fdData', './data', () => true, 'a non-empty string') //值之判定由checkPathRoot(分層訊息)
-    checkPathRoot(v, 'opt.fdData')
-    return v
+    return rd.strictPath('fdData', './data', { nonBlank: true })
 }
 
 

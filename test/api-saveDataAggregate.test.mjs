@@ -780,69 +780,39 @@ describe('api-saveDataAggregate', function() {
         assert.strictEqual(fs.existsSync(path.resolve(fdRoot, 'G17')), false)
     })
 
-    it('G18 opt.dayStart 早於 1970-01-01T00:00:00Z(文字之年份或 00:00 依 timeZone 換算)視為未給(用預設 2020-01-01): saveData(直接下載與合併)之請求、檔案、回傳與未給者逐位相同; syncData 寫入同一資料夾', async function() {
-        //規格: README〈Breaking changes〉: 時間下限 1970-01-01T00:00:00Z, K 線之 dayStart 改用預設
+    it('G18 opt.dayStart 早於 1970-01-01T00:00:00Z(文字之年份或 00:00 依 timeZone 換算)給了而無效即拋(決定資料起點, 規格 K3 例外): saveData(直接下載與合併)先於任何請求與建夾即以固定訊息 reject, syncData 於建立時同步拋(未啟動計時器); 未給者照用預設 2020-01-01', async function() {
+        //規格: 輸入參數之檢測機制 K3(決定資料口徑之 opt 給了而無效即拋)、V19、K9(不回顯); README〈Breaking changes〉: 時間下限 1970-01-01T00:00:00Z, K 線之 dayStart 與資金費率、metrics 同為拒絕
         setNow(Date.parse('2020-02-10T02:00:00Z'))
         let listing0 = mode.listing
-        mode.listing = Date.parse('2019-12-01T00:00:00Z') //早於此無資料(解為 1999 年起時之請求皆回空)
-        let log = console.log
+        mode.listing = Date.parse('2019-12-01T00:00:00Z')
+        let MSG = 'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'
         try {
-            //obs, 一次 saveData 之可觀察結果(名稱換為<N>)
-            let obs = async (name, opt) => {
-                let r = await run(name, 'price', '1week', opt)
-                let fd = path.resolve(fdRoot, name, 'price')
-                let tree = {}
-                for (let f of fs.readdirSync(fd).sort()) {
-                    tree[f] = readTree(path.join(fd, f))
-                }
-                return { r: JSON.stringify(r).split(name).join('<N>'), tree, reqs: reqs.map((q) => [q.interval, q.startTime, q.endTime]) }
-            }
-            //各側 [代號, opt, 資料夾, 早於下限之dayStart]; '0100-01-01'原被照用而算出'0099-…'之分段起訖; 1970-01-01於+0800換算為負值
+            //各側 [代號, opt, 早於下限之dayStart]; '0100-01-01'原被照用而算出'0099-…'之分段起訖; 1970-01-01於+0800換算為負值
             let early = ['1969-12-31', '0099-12-31', '0075-01-01', '0100-01-01']
             let sides = [
-                ['native', { timeZone: 'UTC', aggregateFrom: 'none' }, ['1week'], early],
-                ['aggregate', { timeZone: 'UTC', aggregateFrom: '1day' }, ['1day_tz+0000_d20200101', '1week_tz+0000_d20200101_from1day'], early.slice(0, 3)],
-                ['east', { timeZone: 'Etc/GMT-8', aggregateFrom: 'none' }, ['1week'], ['1970-01-01']],
-                ['eastAgg', { timeZone: 'Etc/GMT-8' }, ['1week_tz+0800_d20200101_from8hr', '8hr_tz+0800_d20200101'], ['1970-01-01']],
+                ['native', { timeZone: 'UTC', aggregateFrom: 'none' }, early],
+                ['aggregate', { timeZone: 'UTC', aggregateFrom: '1day' }, early.slice(0, 3)],
+                ['east', { timeZone: 'Etc/GMT-8', aggregateFrom: 'none' }, ['1970-01-01']],
+                ['eastAgg', { timeZone: 'Etc/GMT-8' }, ['1970-01-01']],
             ]
-            let trees = {}
-            for (let [id, opt, folders, values] of sides) {
-                let def = await obs(`G18-${id}-def`, opt)
-                assert.deepStrictEqual(Object.keys(def.tree), folders, `${id} 前提: 資料夾`)
-                assert.ok(def.reqs.length > 0 && Object.values(def.tree).every((v) => Object.keys(v).length > 0), `${id} 前提: 有請求與檔案`)
+            for (let [id, opt, values] of sides) {
+                //前提: 未給者照常請求並寫檔(預設 2020-01-01)
+                await run(`G18-${id}-def`, 'price', '1week', opt)
+                assert.ok(reqs.length > 0 && fs.existsSync(path.resolve(fdRoot, `G18-${id}-def`)), `${id} 前提: 有請求與檔案`)
                 for (let dayStart of values) {
-                    let bad = await obs(`G18-${id}-${dayStart}`, { ...opt, dayStart })
-                    assert.deepStrictEqual(bad, def, `${id} ${dayStart}`)
+                    let nm = `G18-${id}-${dayStart}`
+                    await assert.rejects(run(nm, 'price', '1week', { ...opt, dayStart }), (err) => err.message === MSG, `${id} ${dayStart}`)
+                    assert.deepStrictEqual(reqs, [], `${id} ${dayStart} 先於任何請求`)
+                    assert.strictEqual(fs.existsSync(path.resolve(fdRoot, nm)), false, `${id} ${dayStart} 先於任何建夾`)
                 }
-                trees[id] = def.tree
             }
-            //syncData: 同步點為該輪之'syncData finish'
-            let done = new Promise((resolve, reject) => {
-                let guard = setTimeout(() => reject(new Error('timeout')), 60 * 1000)
-                console.log = (...a) => {
-                    if (a[0] === 'syncData finish') {
-                        clearTimeout(guard)
-                        resolve()
-                    }
-                }
-            })
-            let p = syncData('G18-sync', 'price', epOf('price'), 'TESTUSDT', { interval: '1week', timeZone: 'UTC', aggregateFrom: '1day', dayStart: '0099-12-31', fdData: fdRoot, timeSyncInterval: 3600 * 1000, useShowLog: true })
-            p.run()
-            try {
-                await done
+            //syncData: 建立時即拋, 不啟動計時器
+            for (let dayStart of ['0099-12-31', '1969-12-31']) {
+                assert.throws(() => syncData('G18-sync', 'price', epOf('price'), 'TESTUSDT', { interval: '1week', timeZone: 'UTC', aggregateFrom: '1day', dayStart, fdData: fdRoot, timeSyncInterval: 3600 * 1000 }), (err) => err.message === MSG, dayStart)
             }
-            finally {
-                p.stop()
-            }
-            let fdSync = path.resolve(fdRoot, 'G18-sync', 'price')
-            let treeSync = {}
-            for (let f of fs.readdirSync(fdSync).sort()) {
-                treeSync[f] = readTree(path.join(fdSync, f))
-            }
-            assert.deepStrictEqual(treeSync, trees.aggregate, 'syncData之輸出同saveData未給dayStart者')
+            assert.strictEqual(fs.existsSync(path.resolve(fdRoot, 'G18-sync')), false)
         }
         finally {
-            console.log = log
             mode.listing = listing0
         }
     })

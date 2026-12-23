@@ -194,7 +194,7 @@ describe('unit-checkPaths', function() {
         let vs = [...NON_STR(), 'a\0b', '\0', 'BTC', './data', '..', ...Object.values(BAD).flat(), ...LEGAL]
         for (let [i, v] of vs.entries()) {
             for (let [fn, seg] of [[checkPathRoot, false], [checkPathName, true]]) {
-                let exp = chkPath(v, 'name', { segment: seg })
+                let exp = chkPath(v, 'name', seg ? { segment: true } : { nonBlank: true }) //根資料夾另拒純空白(BN10)
                 let got = ''
                 try {
                     fn(v, 'name')

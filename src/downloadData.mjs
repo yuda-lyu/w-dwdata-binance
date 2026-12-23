@@ -1,14 +1,15 @@
 import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
-import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import join from 'lodash-es/join.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import { getFetchOpts, requestKlines } from './requestKlines.mjs'
-import { getNetReader, isTimeText, isTimeMs } from './opts.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
+import { readFetchOpts, requestKlines } from './requestKlines.mjs'
+import { checkZoneName } from './intervals.mjs'
+import { getNetReader, isTimeText, isExistTime, isTimeMs } from './opts.mjs'
 import maskRequestUrl from './maskRequestUrl.mjs'
 
 
@@ -27,11 +28,11 @@ ot.extend(timezone)
  * @function downloadData
  * @param {string} endpoint - API 端點 URL，例如 'https://api.binance.com/api/v3/klines'
  * @param {string} symbol - 幣種對，例如 'BTCUSDT'
- * @param {string} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone)；不得早於1970-01-01T00:00:00Z(文字須帶四位數且1970以後之年份, 依時區換算之毫秒亦不得為負)，否則拒絕'invalid timeStart'
+ * @param {string} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone)；須為存在之日期時刻(如'2024-02-30T00:00:00'不存在，不會被靜默改為03-01)，不得早於1970-01-01T00:00:00Z(文字須帶四位數且1970以後之年份, 依時區換算之毫秒亦不得為負)，否則拒絕'invalid timeStart'(先於任何連網)
  * @param {string} timeEnd - 結束時間，格式與下限同timeStart，否則拒絕'invalid timeEnd'
  * @param {string} interval - K 線資料間隔時間，例如 '1m', '5m', '1h' 等
  * @param {Object} [opt={}] - 可選參數設定(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be a readable object')
- * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致
+ * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致；決定資料口徑，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、執行環境之Intl不支援之時區名)即拒絕'invalid opt.timeZone: must be a non-empty string'或'invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. ...'(不帶輸入值，先於任何連網)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(先於任何連網)。請求以執行環境內建之fetch送出，代理改為行程層級之設定：以環境變數NODE_USE_ENV_PROXY=1(Node 24)或啟動參數--use-env-proxy啟用，再以HTTPS_PROXY、HTTP_PROXY指定代理、NO_PROXY指定不經代理之主機；未啟用時不理會HTTPS_PROXY等變數
  * @param {boolean} [opt.useConvertToCsv=true] - 是否將結果轉換為 CSV 字串格式
  * @param {Integer} [opt.retryTimes=3] - 請求失敗後之重試次數(非負整數)，0代表不重試
@@ -43,12 +44,12 @@ ot.extend(timezone)
  * @returns {Promise} 回傳Promise，resolve回傳解析後的 K 線資料陣列，或轉為 CSV 字串（依 useConvertToCsv 而定），無數據或重試後仍失敗時為undefined
  * @example
  *
- * import WDwdataBinace from './src/WDwdataBinace.mjs'
+ * import WDwdataBinance from './src/WDwdataBinance.mjs'
  *
  * function test() {
  *
  *     //wdd
- *     let wdd = WDwdataBinace()
+ *     let wdd = WDwdataBinance()
  *
  *     //BTC
  *     let name = 'BTC'
@@ -110,13 +111,13 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
         throw new Error('invalid symbol')
     }
 
-    //check, 非空字串且通過時間下限之文字判定(換算判定須timeZone, 見下)
-    if (!isestr(timeStart) || !isTimeText(timeStart)) {
+    //check, 非空字串且通過時間下限之文字判定、為存在之日期與時刻(2024-02-30不得被時間函式庫靜默進位為03-01; 換算判定須timeZone, 見下)
+    if (!isestr(timeStart) || !isTimeText(timeStart) || !isExistTime(timeStart)) {
         throw new Error('invalid timeStart')
     }
 
     //check
-    if (!isestr(timeEnd) || !isTimeText(timeEnd)) {
+    if (!isestr(timeEnd) || !isTimeText(timeEnd) || !isExistTime(timeEnd)) {
         throw new Error('invalid timeEnd')
     }
 
@@ -125,17 +126,15 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
         throw new Error('invalid interval')
     }
 
-    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網); 其餘之鍵仍以get讀取(undefined與null之opt亦可)
-    getNetReader('downloadData', opt)
+    //rd, opt本身與已移除之opt.proxy(無效即拋, 先於任何連網); 其餘之鍵皆經rd讀取(每鍵只讀一次)
+    let rd = getNetReader('downloadData', opt)
 
     //fo, 重試與逾時之選項, 給了而無效改用預設(不拋)
-    let fo = getFetchOpts(opt)
+    let fo = readFetchOpts(rd)
 
-    //timeZone
-    let timeZone = get(opt, 'timeZone')
-    if (!isestr(timeZone)) {
-        timeZone = 'Asia/Taipei'
-    }
+    //timeZone, 決定時間標示與請求之起訖毫秒(資料口徑), 給了而無效即拋(先於任何連網)
+    let timeZone = rd.strict('timeZone', 'Asia/Taipei', isestr, 'a non-empty string')
+    checkZoneName(timeZone)
 
     //ott
     let ott = (input) => {
@@ -145,14 +144,11 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
         return ot.tz(input, timeZone)
     }
 
-    //useConvertToCsv
-    let useConvertToCsv = get(opt, 'useConvertToCsv')
-    if (!isbol(useConvertToCsv)) {
-        useConvertToCsv = true
-    }
+    //useConvertToCsv, 輸出格式(給了而非布林改用預設true)
+    let useConvertToCsv = rd('useConvertToCsv', true, isbol, 'a boolean', 'true')
 
     //useShowLog
-    let useShowLog = get(opt, 'useShowLog') === true
+    let useShowLog = rd('useShowLog', false, isbol, 'a boolean', 'false')
 
     //limit, 0.5d=0.5*24*60=720筆分鐘數據/每半天
     let limit = 1000 //每次請求的資料點數量, 最高1000
@@ -221,6 +217,11 @@ let downloadDataDetail = async (endpoint, symbol, timeStart, timeEnd, interval, 
 
             //parse
             rs = map(d.data, (v) => {
+
+                //check, 各列須帶開盤與收盤時間(毫秒時間戳); 例如空列[]不得被ott(undefined)轉成現在時刻而寫出無資料之列
+                if (!iseint(v[0], { use: 'timestamp', min: 0 }) || !iseint(v[6], { use: 'timestamp', min: 0 })) {
+                    throw new Error('invalid row')
+                }
 
                 //timeDataStart
                 let timeDataStart = ott(v[0]).format('YYYY-MM-DDTHH:mm:ss')

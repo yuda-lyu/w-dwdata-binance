@@ -1,10 +1,10 @@
-import WDwdataBinace from './src/WDwdataBinace.mjs'
+import WDwdataBinance from './src/WDwdataBinance.mjs'
 
 
 async function test() {
 
     //wdd
-    let wdd = WDwdataBinace()
+    let wdd = WDwdataBinance()
 
     //BTC
     let name = 'BTC'

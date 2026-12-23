@@ -49,7 +49,7 @@ let readBarGrid = (rd, interval) => {
 }
 
 
-//snapRecords, 檢測各筆並取出轉換後之值(每欄只讀一次): 各筆須為一般物件(wsemi isPlainObj: 原型為Object.prototype或null; 陣列、類別實例、Map、Date、已撤銷之Proxy皆非), timeMs為安全整數(數字或數字字串), rateText為十進位數字字串
+//snapRecords, 檢測各筆並取出轉換後之值(每欄只讀一次): 各筆須為一般物件(wsemi isPlainObj: 原型為Object.prototype或null; 陣列、類別實例、Map、Date、已撤銷之Proxy皆非), timeMs為毫秒時間戳之整數(數字或數字字串; 範圍同wsemi iseint之'timestamp', 即-62167219200000至253402300799999, 微秒等過大之值拒收), rateText為十進位數字字串
 let snapRecords = (records) => {
     if (!Array.isArray(records)) {
         throw new Error('invalid records: must be an array')
@@ -69,8 +69,8 @@ let snapRecords = (records) => {
         catch (err) {
             throw new Error(`invalid records[${i}]: must be a readable object`)
         }
-        if (!iseint(timeMs)) {
-            throw new Error(`invalid records[${i}].timeMs: must be a safe integer`)
+        if (!iseint(timeMs, { use: 'timestamp' })) {
+            throw new Error(`invalid records[${i}].timeMs: must be an integer millisecond timestamp from -62167219200000 to 253402300799999`)
         }
         if (!isestr(rateText) || !reDec.test(rateText)) {
             throw new Error(`invalid records[${i}].rateText: must be a decimal string`)
@@ -86,7 +86,7 @@ let snapRecords = (records) => {
  * 只輸出有結算之根(無結算之根之和為0、筆數為0，不列出)；和為十進位精確加總(以各筆之rateText，不經浮點)。
  *
  * @function aggregateFunding
- * @param {Array} records - 資金費率之各筆(downloadFunding或readFunding之回傳；順序不拘)，各筆須為一般物件(原型為Object.prototype或null)且含 timeMs(安全整數之毫秒，數字字串亦可)與 rateText(十進位數字字串)
+ * @param {Array} records - 資金費率之各筆(downloadFunding或readFunding之回傳；順序不拘)，各筆須為一般物件(原型為Object.prototype或null)且含 timeMs(毫秒時間戳之整數，範圍-62167219200000至253402300799999，數字字串亦可)與 rateText(十進位數字字串)
  * @param {String} interval - 週期鍵(見getIntervals)
  * @param {Object} [opt={}] - 設定參數(一般物件；undefined與null視為未給)，同saveData之 timeZone、aggregateFrom、dayStart(決定各根之界線)；皆決定資料口徑，給了而無效即拋
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時區(各根之時間字串；合併者之界線)

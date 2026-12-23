@@ -10,7 +10,7 @@ import diagCases from 'wsemi/src/_diagCases.mjs'
 import timers from '../src/timers.mjs'
 import { requestKlines, getFetchOpts } from '../src/requestKlines.mjs'
 import downloadData from '../src/downloadData.mjs'
-import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 
 
 //規格: sgud/rule/rulebook.md W24(請求以Node內建fetch送出: 查詢字串與標頭、帳密、轉址、回應之解析、錯誤代碼、代理)、W26(寫入console之請求網址經遮罩); 全程只連本機之假伺服器
@@ -451,7 +451,7 @@ describe('api-http', function() {
 
     it('H11 送出請求之六個公開函數於各種回應下, console各列(log、warn、error)皆不含端點帶入之帳密與查詢秘密值', async function() {
         //W26: 寫入console之任何一列皆不含端點之秘密
-        let wdd = WDwdataBinace()
+        let wdd = WDwdataBinance()
         let secrets = ['Zu11pw', 'Zu11tok', 'Zu11sig', 'Zu11key', Buffer.from('u:Zu11pw').toString('base64')]
         let qsS = 'token=Zu11tok&signature=Zu11sig&key=Zu11key'
         let epOf = (port) => `http://u:Zu11pw@127.0.0.1:${port}/api?${qsS}`

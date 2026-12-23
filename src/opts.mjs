@@ -1,8 +1,6 @@
 import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
-import get from 'lodash-es/get.js'
-import iseint from 'wsemi/src/iseint.mjs'
 import isday from 'wsemi/src/isday.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 
@@ -19,7 +17,7 @@ let MSG_PROXY = 'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with
 
 
 /**
- * 取得opt之讀取函數並檢測opt本身(內部使用；K線與資金費率之各函數於入口各取一份；資金費率函數其後之選項皆經此讀取函數讀，K線函數只以之讀opt.proxy、opt.fdData與opt.timeSyncInterval，其餘之鍵仍以lodash之get讀)：讀取函數為wsemi之getOptReader(tag為'w-dwdata-binance <函數名>'；只讀一般物件之自有屬性，每鍵只取一次並快取)。
+ * 取得opt之讀取函數並檢測opt本身(內部使用；K線、資金費率與metrics之各函數於入口各取一份，其後之選項皆經此讀取函數讀，每鍵只讀一次)：讀取函數為wsemi之getOptReader(tag為'w-dwdata-binance <函數名>'；只讀一般物件之自有屬性，每鍵只取一次並快取)。
  * opt本身：undefined與null視為未給；給了而非一般物件(陣列、函數、類別實例、Map、Date、原始值；判定同wsemi之isPlainObj，不讀Symbol.toStringTag)或判型即拋錯(已撤銷之Proxy)即拋'invalid opt: must be a readable object'。本套件之各函數皆讀決定資料口徑、寫入目標或安全相關(opt.proxy)之嚴格鍵，依跨套件規格V4此類opt由嚴格讀取(rd.strict)拒之；於入口先拒，使opt本身之判定先於各鍵(檢測之順序不變)。
  *
  * @function getReader
@@ -91,26 +89,36 @@ let isDayStart = (v, timeZone) => {
 }
 
 
-//readIntOpt回傳之種類: 'unset'(undefined或null, 視為未給)、'invalid'(給了而無效)、'ok'(有效, value為轉換後之數值)
+//reDayjsParse, dayjs解析時間字串之正規式(同dayjs之REGEX_PARSE; 字串不以Z結尾且符合者, 各欄之值直接交給Date之建構子, 超出範圍者靜默進位)
+let reDayjsParse = /^(\d{4})[-/]?(\d{1,2})?[-/]?(\d{0,2})[Tt\s]*(\d{1,2})?:?(\d{1,2})?:?(\d{1,2})?[.:]?(\d+)?$/
+
 /**
- * 讀取opt之整數類選項(內部使用)：undefined與null視為未給；給了者以wsemi之iseint判定(數字或數字字串，非整數、Infinity、'0x10'、超出安全整數、超出spec範圍者無效)，有效者轉為數值後回傳(其後一律使用轉換值，數字字串'3'即3)。每個鍵只讀一次。
+ * 時間字串之各欄是否為存在之日期與時刻(內部使用；downloadData之timeStart、timeEnd用)：dayjs會把超出範圍之欄靜默進位(如'2024-02-30'成03-01、月'00'成前一年12月、時'24'成次日)，使請求之起訖與給定者不同，故於進位前先判。
+ * 只判dayjs以正規式拆欄之寫法(月1~12、日1~當月天數、時0~23、分0~59、秒0~59)；以Z結尾者與不符正規式者(如'Nov 14 2023')由原生Date解析，不存在者為Invalid Date，由其後之換算判定(isTimeMs)拒絕，此處回傳true。
  *
- * @function readIntOpt
- * @param {Object} opt - 設定參數
- * @param {String} key - 鍵名
- * @param {Object} spec - iseint之範圍設定，例如 { use: 'count', min: 1 }
- * @returns {Object} 回傳物件 { state, value }，state為'unset'、'invalid'或'ok'，value僅於'ok'時有意義
+ * @function isExistTime
+ * @param {String} v - 時間字串
+ * @returns {Boolean} 回傳各欄是否未超出範圍
  */
-let readIntOpt = (opt, key, spec) => {
-    let v = get(opt, key)
-    if (v === undefined || v === null) {
-        return { state: 'unset', value: undefined }
+let isExistTime = (v) => {
+    if (typeof v !== 'string' || /Z$/i.test(v)) {
+        return true
     }
-    if (!iseint(v, spec)) {
-        return { state: 'invalid', value: undefined }
+    let m = reDayjsParse.exec(v)
+    if (m === null) {
+        return true
     }
-    let n = typeof v === 'string' ? Number(v.trim()) : v
-    return { state: 'ok', value: n === 0 ? 0 : n } //-0以0計
+    let year = Number(m[1])
+    let month = m[2] === undefined ? 1 : Number(m[2])
+    let day = m[3] === undefined || m[3] === '' ? 1 : Number(m[3])
+    let hour = m[4] === undefined ? 0 : Number(m[4])
+    let minute = m[5] === undefined ? 0 : Number(m[5])
+    let second = m[6] === undefined ? 0 : Number(m[6])
+    if (month < 1 || month > 12) {
+        return false
+    }
+    let daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate() //Date.UTC(y, m, 0)為第m月(1起算)之最後一日
+    return day >= 1 && day <= daysInMonth && hour <= 23 && minute <= 59 && second <= 59
 }
 
 
@@ -129,5 +137,5 @@ let readTimeSyncInterval = (rd) => {
 }
 
 
-export { getReader, getNetReader, isTimeText, isTimeMs, isDayStart, readIntOpt, readTimeSyncInterval }
-export default readIntOpt
+export { getReader, getNetReader, isTimeText, isExistTime, isTimeMs, isDayStart, readTimeSyncInterval }
+export default getReader

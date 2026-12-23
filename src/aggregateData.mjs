@@ -10,9 +10,10 @@ import trim from 'lodash-es/trim.js'
 import join from 'lodash-es/join.js'
 import sep from 'wsemi/src/sep.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
-import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
-import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { getIntervals, ANCHOR_SEC } from './intervals.mjs'
+import { ensureFolder } from './folders.mjs'
 import { openGapStore } from './gaps.mjs'
 
 
@@ -147,9 +148,8 @@ let aggregateData = (opt) => {
     let now = Date.now()
     let kLatest = Math.floor((now - t0) / LT)
 
-    if (!fsIsFolder(fdAgg)) {
-        fsCreateFolder(fdAgg)
-    }
+    //fdAgg, 資料夾可為目錄連結; 建不起來即拋(固定訊息)
+    ensureFolder(fdAgg)
 
     //base, 基底分段檔之快取: j -> { exists, mtimeMs, rows(Map: 開盤ms -> 各欄) }
     let cache = new Map()
@@ -355,9 +355,14 @@ let aggregateData = (opt) => {
         }
 
         if (rows.length > 0) {
-            //寫檔後修改時間設為現在之時刻(與基底分段檔之修改時間同一時鐘), 供下次判定基底是否較新
-            fs.writeFileSync(fpAgg, join(rows, '\n'), 'utf8')
-            fs.utimesSync(fpAgg, new Date(), new Date(Date.now()))
+            //原子寫入(同夾暫存檔再改名, 行程中途結束不留半份檔), 失敗拋固定訊息(不帶路徑, 錯誤碼於err.code); 寫檔後修改時間設為現在之時刻(與基底分段檔之修改時間同一時鐘), 供下次判定基底是否較新
+            chkFsResult(fsWriteTextAtomic(fpAgg, join(rows, '\n')), 'failed to write the aggregated segment file')
+            try {
+                fs.utimesSync(fpAgg, new Date(), new Date(Date.now()))
+            }
+            catch (err) {
+                chkFsResult({ error: err }, 'failed to set the modification time of the aggregated segment file')
+            }
             segments.push({ tag, n: rows.length })
             if (useShowLog) {
                 console.log(`aggregate [${tag}] ${rows.length} rows from ${plan.base} x${count}`)

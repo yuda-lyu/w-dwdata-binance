@@ -363,14 +363,27 @@ describe('api-saveData', function() {
         await run()
     })
 
-    it('I13 單一分段寫檔失敗時不中斷其他分段', async function() {
-        //R13、矩陣32: 以同名資料夾佔住S3之檔案路徑, 令寫檔失敗
+    it('I13 單一分段寫檔失敗時不中斷其他分段, 但該次呼叫以固定訊息 reject(不帶路徑, 不回報成功)', async function() {
+        //R13、矩陣32、P2: 以同名資料夾佔住S3之檔案路徑, 令寫檔失敗; 其餘分段照常處理, 全部處理完後以首個錯誤 reject
         fs.rmSync(fpOf(3))
         fs.mkdirSync(fpOf(3))
         writeSeg(1, csvLastPartial(1, true), lastOpen(1) + 3600e3)
-        await run()
+        let logs = []
+        let log = console.log
+        console.log = (...args) => {
+            logs.push(args.join(' '))
+        }
+        try {
+            await assert.rejects(run(), (err) => err.message === 'failed to write the segment file' && !err.message.includes(fdRoot) && !err.message.includes(fpOf(3)))
+        }
+        finally {
+            console.log = log
+        }
         assert.deepStrictEqual(reqs, [segStart(6), segStart(3), segStart(1)])
-        assert.strictEqual(readSeg(1), csvFinal(1))
+        assert.strictEqual(readSeg(1), csvFinal(1), '失敗之分段之後之分段照常寫成')
+        assert.ok(fs.existsSync(fpOf(6)), '失敗之分段之前之分段保留')
+        assert.ok(fs.statSync(fpOf(3)).isDirectory(), '佔位之資料夾不被動')
+        assert.strictEqual(logs.filter((v) => v.indexOf('can not save file for') >= 0).length, 1)
         fs.rmSync(fpOf(3), { recursive: true })
         await run()
         assert.strictEqual(readSeg(3), csvFinal(3))

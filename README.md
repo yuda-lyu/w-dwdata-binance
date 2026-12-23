@@ -1,5 +1,5 @@
 # w-dwdata-binance
-A download tool for binace.
+A download tool for binance.
 
 ![language](https://img.shields.io/badge/language-JavaScript-orange.svg) 
 [![npm version](http://img.shields.io/npm/v/w-dwdata-binance.svg?style=flat)](https://npmjs.org/package/w-dwdata-binance) 
@@ -20,25 +20,25 @@ A download tool for binace.
 - 不適用:WebSocket 即時推播與逐筆成交;本套件只以 HTTP GET 取公開端點與公開資料檔之資料.
 
 ## API 一覽
-<!-- wpt:api:start files=WDwdataBinace.mjs -->
+<!-- wpt:api:start files=WDwdataBinance.mjs -->
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WDwdataBinace().downloadData | endpoint, symbol, timeStart, timeEnd, interval, [opt], [opt.timeZone], [opt.proxy], [opt.useConvertToCsv], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog] | 下載指定時間區間內的 K 線數據(Kline)，並可選擇轉為 CSV 格式輸出。 |
-| WDwdataBinace().saveData | name, type, endpoint, symbol, interval, [opt], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.proxy], [opt.useConvertToCsv], [opt.timeGrace], [opt.timeBudget], [opt.useDryRun], [opt.useShowLog], [opt.aggregateFrom], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.netFailTimes], [opt.noDataTimes], [opt.timeNoData], [opt.useResetGaps] | 根據指定的時間範圍與設定，自動抓取並儲存指定時長的幣種 K 線資料（Kline）。 |
-| WDwdataBinace().syncData | name, type, endpoint, symbol, [opt], [opt.dayStart], [opt.interval], [opt.aggregateFrom], [opt.timeZone], [opt.fdData], [opt.proxy], [opt.useConvertToCsv], [opt.timeGrace], [opt.timeSyncInterval], [opt.useShowLog], [opt.debug], [opt.funLog], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.netFailTimes], [opt.noDataTimes], [opt.timeNoData] | 建立一個定時同步資料的任務，定期呼叫 saveData 以抓取與儲存幣種 K 線資料。 |
-| WDwdataBinace().getIntervalPlan | interval, [opt], [opt.aggregateFrom], [opt.timeZone], [opt.dayStart] | 依週期鍵、時區與opt.aggregateFrom決定取得方式(直接下載原生週期或由較短之原生週期合併)、存檔資料夾名與基底週期。 |
-| WDwdataBinace().readGaps | fdData, name, type, folder | 讀取某資料夾之暫無數據('pending')與已標註缺根('nodata')之各根(讀該資料夾之紀錄檔'_gaps.json')，不連網、不寫檔。 |
-| WDwdataBinace().downloadFunding | endpoint, symbol, timeStart, timeEnd, [opt], [opt.proxy], [opt.timeZone], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載指定時間區間內之永續合約資金費率歷史(例如幣安'https://fapi.binance.com/fapi/v1/fundingRate')，回傳各筆。 |
-| WDwdataBinace().saveFunding | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載並儲存永續合約之資金費率歷史，可自上次已存之末筆續抓(重跑不重複、不遺漏)。 |
-| WDwdataBinace().syncFunding | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeSyncInterval], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 建立一個定時同步資金費率之任務，定期呼叫 saveFunding(自已存之末筆續抓)。可啟動與停止。 |
-| WDwdataBinace().readFunding | fdData, name, type, [opt], [opt.timeZone] | 讀取已存之資金費率(saveFunding之資料夾'&lt;fdData>/&lt;name>/&lt;type>/fundingRate/'之各月檔)，不連網、不寫檔。 |
-| WDwdataBinace().aggregateFunding | records, interval, [opt], [opt.timeZone], [opt.aggregateFrom], [opt.dayStart] | 依週期彙整資金費率：某根之資金費率 = 結算時刻落在該根[開始, 結束)內之各筆之和與筆數(含特別資金費率；只要一般者請先依rateType篩選)，各根之界線與同一組 interval、opt 之 saveData 之K線相同(見getIntervalPlan)：直接下載者以交易所之UTC格線起訖(1week開於週一UTC 00:00)，合併者以opt.timeZone(固定偏移)之界線起訖。 |
-| WDwdataBinace().downloadMetrics | endpoint, symbol, timeStart, timeEnd, [opt], [opt.proxy], [opt.timeZone], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載指定時間區間內之幣安USDⓈ-M合約之metrics歷史(公開資料檔，例如'https://data.binance.vision/data/futures/um/daily/metrics')，回傳各筆。 |
-| WDwdataBinace().saveMetrics | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載並儲存幣安USDⓈ-M合約之metrics歷史(公開資料檔之日檔)，可自上次已存之末筆續抓(重跑不重複、不遺漏已取得之日)。 |
-| WDwdataBinace().syncMetrics | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeSyncInterval], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 建立一個定時同步metrics之任務，定期呼叫 saveMetrics(自已存之末筆續抓)。可啟動與停止。 |
-| WDwdataBinace().readMetrics | fdData, name, type, [opt], [opt.timeZone] | 讀取已存之metrics(saveMetrics之資料夾'&lt;fdData>/&lt;name>/&lt;type>/metrics/'之各月檔)，不連網、不寫檔。 |
-| WDwdataBinace().aggregateMetrics | records, interval, [opt], [opt.timeZone], [opt.aggregateFrom], [opt.dayStart] | 依週期彙整metrics(各筆為5分鐘之快照)：某根之各欄 = create_time落在該根[開始, 結束)內、該欄有值之各筆中時刻最晚者之值(即該根結束前最近之快照；某欄於該根內皆無值者為null)，各根之界線與同一組 interval、opt 之 saveData 之K線相同(見readBarGrid、getIntervalPlan)：直接下載者以交易所之UTC格線起訖(1week開於週一UTC 00:00)，合併者以opt.timeZone(固定偏移)之界線起訖。 |
+| WDwdataBinance().downloadData | endpoint, symbol, timeStart, timeEnd, interval, [opt], [opt.timeZone], [opt.proxy], [opt.useConvertToCsv], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog] | 下載指定時間區間內的 K 線數據(Kline)，並可選擇轉為 CSV 格式輸出。 |
+| WDwdataBinance().saveData | name, type, endpoint, symbol, interval, [opt], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.proxy], [opt.useConvertToCsv], [opt.timeGrace], [opt.timeBudget], [opt.useDryRun], [opt.useShowLog], [opt.aggregateFrom], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.netFailTimes], [opt.noDataTimes], [opt.timeNoData], [opt.useResetGaps] | 根據指定的時間範圍與設定，自動抓取並儲存指定時長的幣種 K 線資料（Kline）。 |
+| WDwdataBinance().syncData | name, type, endpoint, symbol, [opt], [opt.dayStart], [opt.interval], [opt.aggregateFrom], [opt.timeZone], [opt.fdData], [opt.proxy], [opt.useConvertToCsv], [opt.timeGrace], [opt.timeSyncInterval], [opt.useShowLog], [opt.debug], [opt.funLog], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.netFailTimes], [opt.noDataTimes], [opt.timeNoData] | 建立一個定時同步資料的任務，定期呼叫 saveData 以抓取與儲存幣種 K 線資料。 |
+| WDwdataBinance().getIntervalPlan | interval, [opt], [opt.aggregateFrom], [opt.timeZone], [opt.dayStart] | 依週期鍵、時區與opt.aggregateFrom決定取得方式(直接下載原生週期或由較短之原生週期合併)、存檔資料夾名與基底週期。 |
+| WDwdataBinance().readGaps | fdData, name, type, folder | 讀取某資料夾之暫無數據('pending')與已標註缺根('nodata')之各根(讀該資料夾之紀錄檔'_gaps.json')，不連網、不寫檔。 |
+| WDwdataBinance().downloadFunding | endpoint, symbol, timeStart, timeEnd, [opt], [opt.proxy], [opt.timeZone], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載指定時間區間內之永續合約資金費率歷史(例如幣安'https://fapi.binance.com/fapi/v1/fundingRate')，回傳各筆。 |
+| WDwdataBinance().saveFunding | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載並儲存永續合約之資金費率歷史，可自上次已存之末筆續抓(重跑不重複、不遺漏)。 |
+| WDwdataBinance().syncFunding | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeSyncInterval], [opt.limit], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 建立一個定時同步資金費率之任務，定期呼叫 saveFunding(自已存之末筆續抓)。可啟動與停止。 |
+| WDwdataBinance().readFunding | fdData, name, type, [opt], [opt.timeZone] | 讀取已存之資金費率(saveFunding之資料夾'&lt;fdData>/&lt;name>/&lt;type>/fundingRate/'之各月檔)，不連網、不寫檔。 |
+| WDwdataBinance().aggregateFunding | records, interval, [opt], [opt.timeZone], [opt.aggregateFrom], [opt.dayStart] | 依週期彙整資金費率：某根之資金費率 = 結算時刻落在該根[開始, 結束)內之各筆之和與筆數(含特別資金費率；只要一般者請先依rateType篩選)，各根之界線與同一組 interval、opt 之 saveData 之K線相同(見getIntervalPlan)：直接下載者以交易所之UTC格線起訖(1week開於週一UTC 00:00)，合併者以opt.timeZone(固定偏移)之界線起訖。 |
+| WDwdataBinance().downloadMetrics | endpoint, symbol, timeStart, timeEnd, [opt], [opt.proxy], [opt.timeZone], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載指定時間區間內之幣安USDⓈ-M合約之metrics歷史(公開資料檔，例如'https://data.binance.vision/data/futures/um/daily/metrics')，回傳各筆。 |
+| WDwdataBinance().saveMetrics | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 下載並儲存幣安USDⓈ-M合約之metrics歷史(公開資料檔之日檔)，可自上次已存之末筆續抓(重跑不重複、不遺漏已取得之日)。 |
+| WDwdataBinance().syncMetrics | name, type, endpoint, symbol, [opt], [opt.proxy], [opt.dayStart], [opt.timeZone], [opt.fdData], [opt.timeSyncInterval], [opt.timeRequestGap], [opt.retryTimes], [opt.timeRetry], [opt.timeRetryMax], [opt.timeRequest], [opt.useShowLog], [opt.debug], [opt.funLog] | 建立一個定時同步metrics之任務，定期呼叫 saveMetrics(自已存之末筆續抓)。可啟動與停止。 |
+| WDwdataBinance().readMetrics | fdData, name, type, [opt], [opt.timeZone] | 讀取已存之metrics(saveMetrics之資料夾'&lt;fdData>/&lt;name>/&lt;type>/metrics/'之各月檔)，不連網、不寫檔。 |
+| WDwdataBinance().aggregateMetrics | records, interval, [opt], [opt.timeZone], [opt.aggregateFrom], [opt.dayStart] | 依週期彙整metrics(各筆為5分鐘之快照)：某根之各欄 = create_time落在該根[開始, 結束)內、該欄有值之各筆中時刻最晚者之值(即該根結束前最近之快照；某欄於該根內皆無值者為null)，各根之界線與同一組 interval、opt 之 saveData 之K線相同(見readBarGrid、getIntervalPlan)：直接下載者以交易所之UTC格線起訖(1week開於週一UTC 00:00)，合併者以opt.timeZone(固定偏移)之界線起訖。 |
 
 <!-- wpt:api:end -->
 
@@ -52,12 +52,12 @@ npm i w-dwdata-binance
 #### Example:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-dwdata-binance/blob/master/g-BTCUSDT.mjs)]
 ```alias
-import WDwdataBinace from 'w-dwdata-binance'
+import WDwdataBinance from 'w-dwdata-binance'
 
 function test() {
 
     //wdd
-    let wdd = WDwdataBinace()
+    let wdd = WDwdataBinance()
 
     //BTC
     let name = 'BTC'
@@ -91,9 +91,9 @@ test()
 以不連網之函數示範;下列資金費率為示意值,實際紀錄取自 `downloadFunding` 或 `readFunding`.
 
 ```alias
-import WDwdataBinace from 'w-dwdata-binance/src/WDwdataBinace.mjs'
+import WDwdataBinance from 'w-dwdata-binance/src/WDwdataBinance.mjs'
 
-let wdd = WDwdataBinace()
+let wdd = WDwdataBinance()
 
 //查某週期於指定時區之取得方式: 台北之日線由8hr合併3根
 let plan = wdd.getIntervalPlan('1day', { timeZone: 'Asia/Taipei' })
@@ -199,7 +199,7 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 - **標註缺根**：有效觀察(每次執行每根至多 1 次)累計 ≥ `opt.noDataTimes`(預設 3)且首次與最近一次相隔 ≥ `opt.timeNoData`(預設 604800000 毫秒 = 7 天)時，於該次有效觀察標註為 `nodata`，之後該段若只缺已標註之根即為完整而不再請求；未達者為 `pending`(暫無數據)，其分段每次執行都重抓(`items[].reason` 為 `'pending'`)。不算觀察之嘗試不改有效觀察之次數與時刻，故斷線期間不會被標註。標註後不定期重新確認。「相隔」依主機之時鐘：主機時鐘向前跳會提早標註。
 - **紀錄檔**：每個資料夾一個 `_gaps.json`，與分段 CSV 同夾(分段只讀 `.csv`，紀錄檔與其暫存檔 `_gaps.json.<pid>.tmp` 不會被當成分段)；只在該資料夾有 `pending` 或 `nodata` 之根時存在，沒有時不存在(沒有缺根時不新增任何檔)，合併時只放在基底資料夾。每次執行讀一次、有變動才以「寫暫存檔再改名」覆寫；各範圍帶所屬分段 `tag`，同一分段內連續且紀錄相同之根合併為一個範圍(跨分段不合併)，檔內每個範圍一列。讀取時逐範圍檢查(檔頭之 `v`、`interval`、`timeZone`；`tag` 為 14 位數字；狀態、次數、時刻；`from` 於原生格線上且於該 `tag` 之分段請求起訖內；`n` 與 `to` 一致；全檔各範圍不重疊；有日光節約之時區之直接下載，跨回撥之分段實際比名目長 1 小時，故容許 2 小時餘裕)，檔案超過 64 MiB 或大括號之數量遠多於合法範圍之可能數量(以空物件灌滿)者亦同；不合格者整檔視為無紀錄(不拋錯、不提早標註，重新累計，下次寫入時以正確內容覆蓋，無紀錄則刪除)。檔頭之 `interval` 或 `timeZone` 與本次呼叫不符者亦視為無紀錄(直接下載者變更 `timeZone` 時請改用新的 `fdData`，同分段檔之限制)。上限之理由：最壞情形為最小週期(`1m`，每段 1 小時)自 2017 年至今約 8 萬個分段皆為上市前，每段一個範圍(約 330 位元組)約 27 MB，上限取其 2 倍餘。
 - **手動重置**：刪除紀錄檔，或對 `saveData` 給 `opt.useResetGaps: true`(本次先刪除期間內各分段之範圍並寫入，期間外之分段之範圍不動；乾跑不刪；`syncData` 不透傳)。`useResetGaps` 只有 `true` 為啟用，其餘值視為未給(不拋)。
-- **回傳**(只在非空時出現；請求皆成功且無缺根時回傳與既有相同)：`failed: [{ tag, ts, te, kind, httpStatus, code, attempts, counted }]` 為本次請求失敗之分段(`counted` 為是否為有效觀察，`false` 即「本次未問到」)；`gaps: [{ tag, from, to, n, state, validCount, firstValid, lastValid, lastKind, lastHttpStatus, lastCode, uncounted, lastUncountedKind, markedAt }]` 為期間內(`dayStart` 至現在之各段)全部 `pending` 與 `nodata` 之根(取自該資料夾之紀錄檔)。不呼叫 `saveData` 而讀取：`readGaps(fdData, name, type, folder)`(不限期間；亦掛於 `WDwdataBinace()`；合併者之基底之 `folder` 為 `getIntervalPlan(...).baseKey`)。
+- **回傳**(只在非空時出現；請求皆成功且無缺根時回傳與既有相同)：`failed: [{ tag, ts, te, kind, httpStatus, code, attempts, counted }]` 為本次請求失敗之分段(`counted` 為是否為有效觀察，`false` 即「本次未問到」)；`gaps: [{ tag, from, to, n, state, validCount, firstValid, lastValid, lastKind, lastHttpStatus, lastCode, uncounted, lastUncountedKind, markedAt }]` 為期間內(`dayStart` 至現在之各段)全部 `pending` 與 `nodata` 之根(取自該資料夾之紀錄檔)。不呼叫 `saveData` 而讀取：`readGaps(fdData, name, type, folder)`(不限期間；亦掛於 `WDwdataBinance()`；合併者之基底之 `folder` 為 `getIntervalPlan(...).baseKey`)。
 
 `_gaps.json` 之內容(每範圍一列，此處為排版而折行)：
 
@@ -244,7 +244,7 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 - 不支援之週期鍵之錯誤訊息由 `invalid interval[<值>]`(並先印出週期表)改為 `invalid interval: must be one of <各週期鍵>`，不回顯輸入值、不再印週期表；非字串之 `interval` 亦同(原為 `invalid interval`)。原型鏈成員名(如 `'constructor'`、`'toString'`)原被接受(不下載任何分段、卻建立同名資料夾)，現同為不支援而拋錯。
 - `timeZone` 無效(IANA 時區名不被執行環境辨識、絕對值小於 30 分之非零偏移)時，改於任何連網、建夾、寫檔前拋 `invalid opt.timeZone: ...`(原於建立分段資料夾後才拋原生錯誤)。
 - `syncData` 於建立時即檢查 `interval`、`aggregateFrom`、`timeZone`，無效即拋(未啟動計時器)；原為每輪於 `saveData` 失敗而只印錯誤。
-- 重試、暫無數據與缺根之標註(相對於 1.0.61；請求皆成功且沒有缺根時，請求(含標頭)、檔案(名稱、內容、修改時間)、console 輸出與回傳皆不變)：請求失敗時多送至多 3 次請求並等待(預設共約 13 秒；公開之 `downloadData` 亦然)；不回應者 30 秒逾時(原永久卡住)；HTTP 2xx 而回應非陣列者改為重試，每次嘗試各印一行 `invalid response for symbol[...]`(原印一次)；請求失敗之 console 訊息由印出整個錯誤物件改為 `can not get k-data for symbol[<交易對>] kind[...] status[...] code[...] attempts[...]`；418、429 超過上限或用盡重試、403 用盡重試、連續 3 段連線層失敗後不再送出本次之後續請求；有缺根之資料夾新增紀錄檔 `_gaps.json`(每資料夾一個)、`items[].reason` 改為 `'pending'`、回傳多 `failed`／`gaps`，標註後不再請求該段(原每輪重抓)；`aggregate.missing` 之 `'gap'` 元素於缺之基底根有紀錄或本次失敗時多 `cause`、`causes`(與 `validCount`、`firstValid`)；基底第一段請求失敗時其目標根改為列入 `missing`；`WDwdataBinace()` 多 `readGaps`。新選項之檢測：`noDataTimes`、`timeNoData` 給了而無效即拋 `invalid opt.<名稱>: must be <種類>`(`saveData` 為 reject、`syncData` 於建立時拋)，其餘新選項(`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`netFailTimes`)無效改用預設、`useResetGaps` 只有 `true` 為啟用；整數類接受數字字串並轉為數值。資料夾內除分段 CSV 外，可能多出 `_gaps.json`(讀取分段者請只取 `.csv`)。
+- 重試、暫無數據與缺根之標註(相對於 1.0.61；請求皆成功且沒有缺根時，請求(含標頭)、檔案(名稱、內容、修改時間)、console 輸出與回傳皆不變)：請求失敗時多送至多 3 次請求並等待(預設共約 13 秒；公開之 `downloadData` 亦然)；不回應者 30 秒逾時(原永久卡住)；HTTP 2xx 而回應非陣列者改為重試，每次嘗試各印一行 `invalid response for symbol[...]`(原印一次)；請求失敗之 console 訊息由印出整個錯誤物件改為 `can not get k-data for symbol[<交易對>] kind[...] status[...] code[...] attempts[...]`；418、429 超過上限或用盡重試、403 用盡重試、連續 3 段連線層失敗後不再送出本次之後續請求；有缺根之資料夾新增紀錄檔 `_gaps.json`(每資料夾一個)、`items[].reason` 改為 `'pending'`、回傳多 `failed`／`gaps`，標註後不再請求該段(原每輪重抓)；`aggregate.missing` 之 `'gap'` 元素於缺之基底根有紀錄或本次失敗時多 `cause`、`causes`(與 `validCount`、`firstValid`)；基底第一段請求失敗時其目標根改為列入 `missing`；`WDwdataBinance()` 多 `readGaps`。新選項之檢測：`noDataTimes`、`timeNoData` 給了而無效即拋 `invalid opt.<名稱>: must be <種類>`(`saveData` 為 reject、`syncData` 於建立時拋)，其餘新選項(`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`netFailTimes`)無效改用預設、`useResetGaps` 只有 `true` 為啟用；整數類接受數字字串並轉為數值。資料夾內除分段 CSV 外，可能多出 `_gaps.json`(讀取分段者請只取 `.csv`)。
 - **路徑參數收嚴與同步間隔**(相對於 1.0.80；合法值之請求(含標頭)、檔案(名稱、內容、修改時間)、console 輸出與回傳皆不變)：
     - 組成儲存路徑之一段之參數——`name`、`type`(`saveData`、`syncData`、`readGaps`，及資金費率之 `saveFunding`、`syncFunding`、`readFunding`)與 `readGaps` 之 `folder`——須為單一資料夾名：非空字串，且不含 `/` 與反斜線、不為 `.` 與 `..`、不含 NUL 與其他控制字元、不含 `<>:"|?*`(冒號含磁碟機代號，如 `'D:'` 會使路徑離開 `fdData`)、尾端不為點或空白、不為 Windows 保留裝置名(`CON`、`PRN`、`AUX`、`NUL`、`CONIN$`、`CONOUT$`、`COM0`~`COM9`、`LPT0`~`LPT9` 與上標數字者；不分大小寫，含加副檔名者如 `nul.txt`)。各平台同一判定。
     - 1.0.80 之 K 線函數接受這些值：例如 `'..'` 與 `'D:'` 使檔案寫到 `fdData` 以外之處，`'a/b'` 建出多層資料夾。原以分隔字元分子資料夾者，請把上層併入 `fdData`(例：`name: 'crypto/BTC'` 改為 `fdData: './data/crypto'`、`name: 'BTC'`，路徑相同)。
@@ -283,8 +283,27 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 - **時間值之下限統一為 `1970-01-01T00:00:00Z`**(相對於 1.0.88)：幣安 API 之 `startTime`、`endTime` 為此時刻起之毫秒，更早者本即無效；古年份原另經時間函式庫靜默換成別的年份(例如 `'0099-12-31'` 自 1999-12-31 起下載)。公開函數之 `opt.dayStart`、`timeStart`、`timeEnd` 須同時滿足：文字帶四位數且為 1970 以後之年份；依該函數之 `timeZone` 換算之毫秒不為負(例如 `'1970-01-01T00:00:00'` 於預設之 `Asia/Taipei` 早於下限，`'1970-01-01T08:00:00'` 恰為下限)。下限以後之值，行為不變。
     - `downloadData`、`downloadFunding`、`downloadMetrics` 之 `timeStart`、`timeEnd`：早於下限者於任何請求前拒絕。`downloadData` 之訊息為 `invalid timeStart`、`invalid timeEnd`；它原接受之其他寫法(例如 `'2023/11/14'`、`'Nov 14 2023'`)照舊，惟須帶四位數年份(`'1/2/20'` 之類兩位年份或無年份者拒絕；毫秒字串如 `'1700000000000'` 原被解為 1699 年，亦拒絕)。`downloadFunding`、`downloadMetrics` 之訊息由 `... YYYY-MM-DDTHH:mm:ss from the year 0100` 改為 `invalid timeStart: must be a time string YYYY-MM-DDTHH:mm:ss not earlier than 1970-01-01T00:00:00Z`(`timeEnd` 同)。
     - 資金費率與 metrics 函數之 `opt.dayStart`(`saveFunding`、`syncFunding`、`aggregateFunding`、`saveMetrics`、`syncMetrics`、`aggregateMetrics`)：其 00:00 依 `timeZone` 早於下限者，於任何請求、建夾、寫檔前拒絕。`dayStart` 無效之訊息一律由 `invalid opt.dayStart: must be a date string YYYY-MM-DD` 改為 `invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z`。
-    - K 線函數之 `opt.dayStart`(`saveData`、`syncData`、`getIntervalPlan`)：依其對無效 `dayStart` 之既有處置改用預設 `'2020-01-01'`(含合併資料夾名中之 `_d20200101`)。
+    - K 線函數之 `opt.dayStart`(`saveData`、`syncData`、`getIntervalPlan`)：此版依其對無效 `dayStart` 之既有處置改用預設 `'2020-01-01'`(含合併資料夾名中之 `_d20200101`)；後續版本改為拒絕，見下方〈Main entry renamed, stricter validation, atomic writes〉。
     - 盤點：確認傳入之 `dayStart`、`timeStart`、`timeEnd` 皆在 1970 年以後；時區在 UTC 以東(含預設之 `Asia/Taipei`)者，`dayStart` 最早為 `'1970-01-02'`。
+- **Main entry renamed, stricter validation, atomic writes** (relative to the previous release; for valid inputs the requests, the file names, contents and modification times, the events and the return values are unchanged on a host without daylight saving time; a daylight-saving host now produces the same segment boundaries as any other host):
+    - **Rename (breaking, no alias)**: the main entry file and factory were misspelt `WDwdataBinace` (missing `n`). They are now `src/WDwdataBinance.mjs` and `WDwdataBinance()` (the default export). The old spelling is gone: change `import WDwdataBinace from 'w-dwdata-binance/src/WDwdataBinace.mjs'` to `import WDwdataBinance from 'w-dwdata-binance/src/WDwdataBinance.mjs'`; for `import X from 'w-dwdata-binance'` only a local name that spelt it the old way needs changing. The deep imports `src/saveData.mjs` and `src/intervals.mjs` keep every export name.
+    - **Values that decide the data scope or the write target are rejected when given and invalid** (before any request, folder creation or file write; message `invalid <name>: must be <description>`, never echoing the value). `undefined` and `null` still mean "not given". The following were silently replaced by a default, rolled over, or failed late:
+        - `dayStart` of `saveData`, `syncData`, `getIntervalPlan`: a non-string, a date that does not exist (`'2024-02-30'`), or one before 1970 now rejects (was: the default `'2020-01-01'` was used silently, so the data started years earlier than asked).
+        - `timeStart`, `timeEnd` of `downloadData`: a date or time that does not exist (`'2024-02-30T00:00:00'`) now rejects `invalid timeStart` / `invalid timeEnd` (was: rolled to 03-01). Other spellings the date library accepted (`'2023/11/14'`, `'Nov 14 2023'`) are unchanged.
+        - `timeZone` of `downloadData` and `checkDataComplete` (was: a non-string or an empty string became `'Asia/Taipei'`) and `interval` of `syncData` (was: a non-string became `'1m'`) reject like `saveData` already does.
+        - `opt.fdData` consisting only of white space rejects (was: a folder named with spaces); `fdData` pointing to an existing file, or a folder that cannot be created, rejects `failed to create the data folder` (fixed message, no path) before any request.
+        - `useDryRun` of `saveData` that is not a boolean now rejects `invalid opt.useDryRun: must be a boolean` (was: replaced by `false`, so a caller who believed it was a dry run downloaded and wrote files).
+        - `timeZone` of `checkDataComplete` that is not a name this runtime recognises now rejects at once (was: failed later inside the date library).
+        - `checkDataComplete` `dataNum`, `dataSec`: message is now `invalid opt.dataNum: must be a positive integer` (and `dataSec`); numeric strings are accepted and converted.
+        - `aggregateFunding`, `aggregateMetrics`: `records[i].timeMs` must be an integer millisecond timestamp from -62167219200000 to 253402300799999 (message `invalid records[<i>].timeMs: must be an integer millisecond timestamp from -62167219200000 to 253402300799999`; was `must be a safe integer`, which let values the date library cannot represent through).
+    - **Run-time parameters keep taking the default when invalid**, with one correction: `timeGrace` and `timeBudget` must be integers from 0 to 2147483647 (numeric strings are converted); `Infinity`, a value above the limit, a fraction, a negative number, `NaN`, `'0x10'` and non-numeric strings take the default (these two keys used to accept `Infinity`, `'0x10'` as 16 and values above the limit; `timeGrace: Infinity` could never be satisfied and made every segment re-download on every run). `retryTimes`, `timeRetry`, `timeRetryMax`, `timeRequest`, `netFailTimes`, `timeSyncInterval`, `useShowLog` are unchanged.
+    - **A failed write is no longer reported as success.** A segment file that cannot be written makes `saveData` reject with the fixed message `failed to write the segment file` (`failed to set the modification time of the segment file` when only the modification time could not be set); an aggregated segment file likewise with `failed to write the aggregated segment file` and `failed to set the modification time of the aggregated segment file` — no path in the message, the system error code on `err.code`. The other segments are still processed, the gap records are updated, and segments already written are kept; the next call fills the rest. Previously the failure was only logged and the call resolved.
+    - **Atomic writes**: segment files, aggregated segment files, month files and the gap record are written to a same-folder temporary file and renamed (wsemi `fsWriteTextAtomic`; busy files are retried with a short synchronous wait), so a process that ends in the middle never leaves a half-written file; file names and contents are unchanged. A leftover temporary file is named `<target>.<pid>-<time>-<random>.tmp` (the gap record's old `_gaps.json.<pid>.tmp` is no longer used) and is never read as a segment.
+    - **Folders behind a link are folders**: a data folder that is a directory link (junction or symbolic link) is now recognised, so the data in it is no longer treated as missing and downloaded again on every run.
+    - **Daylight-saving hosts**: segment ends are computed on the time string with wsemi `addHour` / `addSecond` instead of the host's local time zone, so a host in a daylight-saving zone no longer shifts the end of a segment by one hour on the switch day.
+    - **Garbage rows**: a response row that is not a full row (for example `[[]]`) is treated as an invalid response (retried, nothing written) instead of writing a row of empty columns.
+    - **Repeated `run()`** of `syncData`, `syncFunding`, `syncMetrics`: a second call while running is ignored (it used to start a second timer that `stop()` could not stop).
+    - Inventory of your calls: `dayStart`, `timeStart`, `timeEnd` pass real calendar dates; `fdData` is a non-blank folder that can be created; code that matched an error message text of the rejections above (`invalid opt.dataNum`, `invalid records[<i>].timeMs`) uses the new text.
 
 ## Funding rate history
 
@@ -299,12 +318,12 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 #### Example:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-dwdata-binance/blob/master/g-fundingBTCUSDT.mjs)]
 ```alias
-import WDwdataBinace from 'w-dwdata-binance'
+import WDwdataBinance from 'w-dwdata-binance'
 
 async function test() {
 
     //wdd
-    let wdd = WDwdataBinace()
+    let wdd = WDwdataBinance()
 
     //USDⓈ-M永續合約之資金費率歷史
     let endpoint = 'https://fapi.binance.com/fapi/v1/fundingRate'
@@ -336,7 +355,7 @@ test()
 | `readFunding(fdData, name, type, opt)` | 讀取已存之紀錄(不連網、不寫檔) | 紀錄之陣列；資料夾不存在為 `[]`；月檔不合格時拋 `invalid funding file: <檔名>` |
 | `aggregateFunding(records, interval, opt)` | 依週期彙整：某根之資金費率為結算時刻落在 `[開始, 結束)` 之各筆之和(與筆數) | `[{ time, timeMs, sum, sumText, count }]`，只列有結算之根 |
 
-五者亦掛於 `WDwdataBinace()` 回傳之物件。
+五者亦掛於 `WDwdataBinance()` 回傳之物件。
 
 **紀錄**：`{ time, timeMs, rate, rateText, markPrice, rateType }`。`time` 為 `opt.timeZone` 之 `YYYY-MM-DDTHH:mm:ss`(毫秒捨去；確切時刻為 `timeMs`)。`rate` 為數值，`rateText` 為交易所之原字串(供十進位精確運算)。`markPrice` 為數值，交易所給空字串(早期之紀錄皆是)或未給時為 `null`。`rateType` 為 `'Regular'`、`'Special'`，未給時為 `null`。
 
@@ -420,12 +439,12 @@ test()
 #### Example:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-dwdata-binance/blob/master/g-metricsBTCUSDT.mjs)]
 ```alias
-import WDwdataBinace from 'w-dwdata-binance'
+import WDwdataBinance from 'w-dwdata-binance'
 
 async function test() {
 
     //wdd
-    let wdd = WDwdataBinace()
+    let wdd = WDwdataBinance()
 
     //USDⓈ-M合約之metrics歷史(公開資料檔之日檔所在之資料夾)
     let endpoint = 'https://data.binance.vision/data/futures/um/daily/metrics'
@@ -457,7 +476,7 @@ test()
 | `readMetrics(fdData, name, type, opt)` | 讀取已存之快照(不連網、不寫檔) | 紀錄之陣列；資料夾不存在為 `[]`；月檔不合格時拋 `invalid metrics file: <檔名>` |
 | `aggregateMetrics(records, interval, opt)` | 依週期彙整：某根之各欄為 `create_time` 落在 `[開始, 結束)` 而該欄有值之快照中最晚者 | `[{ time, timeMs, count, timeLastMs, <六欄> }]`，只列有快照之根 |
 
-五者亦掛於 `WDwdataBinace()` 回傳之物件。
+五者亦掛於 `WDwdataBinance()` 回傳之物件。
 
 **紀錄**：`{ time, timeMs, sumOpenInterest, sumOpenInterestValue, countToptraderLongShortRatio, sumToptraderLongShortRatio, countLongShortRatio, sumTakerLongShortVolRatio }`。`time` 為 `opt.timeZone` 之 `YYYY-MM-DDTHH:mm:ss`。六欄為數值，交易所之空值為 `null`(`0E-8` 為 `0`)；交易所之原字串存於月檔。
 

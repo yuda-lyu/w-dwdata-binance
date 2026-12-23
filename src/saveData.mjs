@@ -10,19 +10,20 @@ import size from 'lodash-es/size.js'
 import sep from 'wsemi/src/sep.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
-import cint from 'wsemi/src/cint.mjs'
+import addHour from 'wsemi/src/addHour.mjs'
+import addSecond from 'wsemi/src/addSecond.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
-import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
-import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { downloadDataDetail } from './downloadData.mjs'
 import checkDataComplete from './checkDataComplete.mjs'
 import aggregateData from './aggregateData.mjs'
-import { getIntervals, getIntervalPlan } from './intervals.mjs'
-import { getFetchOpts } from './requestKlines.mjs'
-import { getGapOpts, gridOpens, fpGapsOf, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
+import { getIntervals, getIntervalPlan, readDayStart, readTimeZone } from './intervals.mjs'
+import { readFetchOpts } from './requestKlines.mjs'
+import { readGapOpts, gridOpens, fpGapsOf, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
 import { checkPathName, readFdData } from './checkPaths.mjs'
-import { getNetReader, isDayStart } from './opts.mjs'
+import { ensureFolder } from './folders.mjs'
+import { getNetReader } from './opts.mjs'
 
 
 ot.extend(utc)
@@ -42,7 +43,9 @@ ot.extend(timezone)
  * 基底由週期鍵、timeZone與aggregateFrom決定，與端點無關；價格與溢價指數請以相同之aggregateFrom呼叫(或明給同一個基底週期鍵)，並可比對兩者回傳之aggregate.key是否相同以確認用了同一基底與界線。交易所於少數維護日各週期之資料不一致(實測溢價指數由8hr與由4hr合併之台北日線，2020至2026年約10日不等，多為筆數欄；價格無此現象)，故不同基底之合併結果可能不同，需與既有資料可比者請明給基底週期鍵。
  * 須合併時timeZone須於資料期間(dayStart至現在後1年)內為固定偏移，有日光節約時間或偏移變動者拋錯(請改給固定偏移，如'Etc/GMT+5'，或執行環境之Intl支援時之'-05:00')，各根之時長恆為該週期之秒數，不提供23或25小時之日；'auto'而目標之原生格線於期間內之各偏移下皆對齊者(例如有日光節約之時區之3m、1hr)為直接下載，不要求固定偏移(直接下載時，日光節約回撥之一小時內時間標示會重複，且切換日之分段沿用既有之限制)。絕對值小於30分之非零偏移不支援(時間函式庫無法正確處理)。
  * 週期鍵、opt.aggregateFrom(給了而無效)、opt.timeZone無效時拋錯，拋錯先於任何連網、建夾、寫檔，訊息依'invalid <名稱>: must be <種類>'且不帶輸入值。
- * name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與<>:"|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者；各平台同一判定)；opt.fdData(根資料夾)給了而無效(非字串、空字串、含NUL、讀取拋錯；undefined與null視為未給)亦同。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值。
+ * name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與<>:"|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者；各平台同一判定)；opt.fdData(根資料夾)給了而無效(非字串、空字串、全為空白、含NUL、讀取拋錯；undefined與null視為未給)亦同。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值。
+ * 資料夾之存在與建立一律跟進連結(目錄連結或junction指向之資料夾視為存在，不因此每次重抓)；opt.fdData指向一般檔案、或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)。
+ * 寫檔：分段檔與合併檔以同夾暫存檔再改名之方式寫入(wsemi之fsWriteTextAtomic，被他行程開著等占用時有界重試，重試為同步等待，屬排程批次工具可接受之成本)，行程中途結束不會留下半份檔；寫入後再把檔案修改時間設為請求時刻。任一分段檔寫入失敗(含設定修改時間失敗)時，其餘分段仍照常處理並更新缺根紀錄，最後以固定訊息'failed to write the segment file'(設定修改時間失敗為'failed to set the modification time of the segment file'；不帶路徑，系統錯誤碼設於err.code)拒絕，不再當成成功；已寫成之分段保留，下次呼叫再補。
  * 合併之規則：開=首根之開、高=最高、低=最低、收=末根之收，量、成交額、筆數、主動買入量與額=加總(十進位精確加總，小數位數取各根之最大者)，開始時間=首根之開始時間，結束時間=末根之結束時間。某目標根之基底各根不齊(交易所缺漏)、未收棒或擷取於收棒前者不輸出，記入回傳之aggregate.missing。合併之分段以分段檔之修改時間判定是否重算(見aggregateData)，刪除合併分段檔即可強制重算。
  * 直接下載時，分段起點不在各根之對齊格點上者(例如aggregateFrom為'none'時台北之段起點為UTC 16:00，12hr與1day之格點不在此)，每段仍為該段應有筆數，段末根之收棒晚於段終點，完整與否以末根之名目收棒判定；最新分段於其首根開盤前回應為空，此時不寫檔且timeLast與timeKeep為undefined，仍在形成之根屬前一段，由前一段之不完整判定重抓更新。
  * 抓與用分開：本函數只負責抓、重試與標註，遇缺數據時怎麼用由使用端決定。每段之請求失敗時重試(見downloadData；預設3次，間隔1、3、9秒，逾時opt.timeRequest)；418(IP封鎖)、429之Retry-After超過opt.timeRetryMax或用盡重試、403(防火牆封鎖)用盡重試、或連續opt.netFailTimes(預設3)段皆為連線層失敗(連線錯誤、逾時)時，本次執行停止送出後續請求(其餘分段列入failed，attempts為0)。
@@ -58,14 +61,14 @@ ot.extend(timezone)
  * @param {String} symbol - 幣種交易對，例如 'BTCUSDT'
  * @param {String} interval - K 線週期鍵（如 '1m', '1hr', '4hr', '1day' 等，全部週期鍵見上），亦為存檔子資料夾名
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be a readable object')
- * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始時間（ISO 格式；存在之日期 YYYY-MM-DD，且其 00:00 依 timeZone 不早於 1970-01-01T00:00:00Z，其餘用預設）
- * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 downloadData；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)
- * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋錯(同saveFunding)
+ * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始時間（ISO 格式；存在之日期 YYYY-MM-DD，且其 00:00 依 timeZone 不早於 1970-01-01T00:00:00Z）；決定資料起點，undefined與null視為未給(用預設)，給了而無效(非字串、不存在之日期如'2024-02-30'、早於1970)即拋錯，不改用預設，訊息'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'
+ * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 downloadData；決定資料口徑，undefined與null視為未給(用預設)，給了而無效即拋錯；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏(各段起訖以時間字串經wsemi之addHour、addSecond線性加減，與下載機器之本地時區脫鉤)；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)
+ * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、全為空白、含NUL、讀取拋錯)即拋錯(同saveFunding)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(先於任何連網、建夾、寫檔)；代理為行程層級之設定，見downloadData
  * @param {Boolean} [opt.useConvertToCsv] - 已停用：一律以 CSV 格式儲存（舊版給予false時會導致不儲存任何檔案）
- * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數，幣安於名目收棒後仍可能短暫回傳非定稿值（實測現貨約1秒、溢價指數可達15秒），擷取時刻須不早於末根名目收棒加此值才視為定稿
- * @param {Integer} [opt.timeBudget=0] - 每次呼叫處理舊分段之時間上限毫秒數，超過則剩餘舊分段留待下次呼叫，最新分段不受限，0代表不限
- * @param {Boolean} [opt.useDryRun=false] - 是否只檢查不下載，true時不發請求亦不寫檔，回傳之items列出將被下載之分段與原因
+ * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數(0至2147483647之整數，接受數字字串)，幣安於名目收棒後仍可能短暫回傳非定稿值（實測現貨約1秒、溢價指數可達15秒），擷取時刻須不早於末根名目收棒加此值才視為定稿；執行參數，給了而無效(負數、小數、Infinity、NaN、'0x10'、超過上限)改用預設，不拋(Infinity會使分段永遠被判為未收棒而每次重抓，故不接受)
+ * @param {Integer} [opt.timeBudget=0] - 每次呼叫處理舊分段之時間上限毫秒數(0至2147483647之整數，接受數字字串)，超過則剩餘舊分段留待下次呼叫，最新分段不受限，0代表不限；執行參數，給了而無效改用預設(0)，不拋
+ * @param {Boolean} [opt.useDryRun=false] - 是否只檢查不下載，true時不發請求亦不寫檔，回傳之items列出將被下載之分段與原因；決定是否寫檔，undefined與null視為未給(用預設)，給了而非布林即拋'invalid opt.useDryRun: must be a boolean'(不改用預設false，以免呼叫端以為只檢查卻真的下載並寫檔)
  * @param {Boolean} [opt.useShowLog=false] - 是否顯示 log 資訊
  * @param {String} [opt.aggregateFrom='auto'] - 取得方式：'auto'(對齊則直接下載，否則自動取基底合併)、'none'(直接下載原生週期)或基底週期鍵(如'1hr'，須能整除目標週期且格線與timeZone之界線對齊，否則拋錯)；undefined與null視為未給(改用'auto')，給了而無效即拋錯(決定資料口徑，不改用預設)
  * @param {Integer} [opt.retryTimes=3] - 請求失敗後之重試次數(非負整數)，0代表不重試
@@ -97,60 +100,57 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
         throw new Error('invalid symbol')
     }
 
-    //opt本身與已移除之opt.proxy(無效即拋, 先於任何連網、建夾、寫檔); 其餘之鍵仍以get讀取(undefined與null之opt亦可)
+    //rd, opt本身與已移除之opt.proxy(無效即拋, 先於任何連網、建夾、寫檔); 其後之鍵皆經rd讀取(每鍵只讀一次, 檢查之值即其後使用之值)
     let rd = getNetReader('saveData', opt)
 
-    //fdData, 儲存之根資料夾(含NUL即拋); 只讀一次, 檢查之值即其後使用之值
+    //fdData, 儲存之根資料夾(含NUL即拋)
     let fdData = readFdData(rd)
 
-    //plan, 直接下載或合併; 週期鍵、aggregateFrom、timeZone無效(含須合併而偏移有變動)時於任何連網、建夾、寫檔前拋錯
-    let plan = getIntervalPlan(interval, opt)
+    //dayStart, timeZone, aggregateFrom, 皆決定資料口徑, 給了而無效即拋(先於任何連網、建夾、寫檔)
+    let dayStart = readDayStart(rd)
+    let timeZone = readTimeZone(rd, dayStart)
+    let aggregateFrom = rd.strict('aggregateFrom', undefined, () => true, 'one of auto, none or an interval key') //值之判定由getIntervalPlan(訊息列出全部週期鍵)
 
-    //check, 標註缺根之選項(noDataTimes、timeNoData)給了而無效即拋(先於任何連網、建夾、寫檔); 重試與逾時之選項(retryTimes等)給了而無效改用預設, 不拋
-    getGapOpts(opt)
+    //plan, 直接下載或合併; 週期鍵、aggregateFrom無效(含須合併而偏移有變動)時於任何連網、建夾、寫檔前拋錯
+    let plan = getIntervalPlan(interval, { aggregateFrom, timeZone, dayStart })
+
+    //go, 標註缺根之選項(noDataTimes、timeNoData)給了而無效即拋(先於任何連網、建夾、寫檔)
+    let go = readGapOpts(rd)
+
+    //fo, 重試與逾時之選項(retryTimes等)給了而無效改用預設, 不拋
+    let fo = readFetchOpts(rd)
+
+    //timeGrace, 名目收棒後之寬限(毫秒); 給了而無效(含Infinity: 會使每段永遠被判為未收棒而每次重抓)改用預設
+    let timeGrace = rd.int('timeGrace', 60 * 1000, { use: 'timer' }, 'an integer from 0 to 2147483647')
+
+    //timeBudget, 每次呼叫處理舊分段之時間上限(毫秒), 0代表不限
+    let timeBudget = rd.int('timeBudget', 0, { use: 'timer' }, 'an integer from 0 to 2147483647')
+
+    //useDryRun, 決定是否寫檔(true時不發請求亦不寫檔), 給了而非布林即拋(改用預設false會使呼叫端以為不寫檔卻真的下載並寫檔; 先於任何連網、建夾、寫檔)
+    let useDryRun = rd.strict('useDryRun', false, isbol, 'a boolean')
+
+    //useShowLog, 只決定是否顯示log, 無效改用預設
+    let useShowLog = rd('useShowLog', false, isbol, 'a boolean', 'false')
+
+    //cfg, 讀取結果(供saveNative與合併共用)
+    let cfg = { timeZone, dayStart, timeGrace, timeBudget, useDryRun, useShowLog, fo, go }
 
     //native, 直接下載原生週期, 存於以週期鍵命名之資料夾
     if (plan.mode === 'native') {
-        return saveNative(name, type, endpoint, symbol, interval, opt, interval, fdData)
+        return saveNative(name, type, endpoint, symbol, interval, cfg, interval, fdData)
+    }
+
+    //fd, 合併序列之資料夾(乾跑不建); 先於基底之下載建立, 建不起來即拋(固定訊息, 先於任何連網)
+    let fd = path.resolve(fdData, name, type, plan.key)
+    if (!useDryRun) {
+        ensureFolder(fd)
     }
 
     //base, 以同一機制下載基底週期之分段, 存於plan.baseKey之資料夾(含偏移與dayStart, 不與直接下載之同鍵資料夾共用); io.gapStore為該資料夾之紀錄(本次已讀入), 供合併判定缺根之成因而不重讀
     let io = {}
-    let rb = await saveNative(name, type, endpoint, symbol, plan.base, opt, plan.baseKey, fdData, io)
-
-    //timeZone
-    let timeZone = get(opt, 'timeZone')
-    if (!isestr(timeZone)) {
-        timeZone = 'Asia/Taipei'
-    }
-
-    //dayStart
-    let dayStart = get(opt, 'dayStart')
-    if (!isDayStart(dayStart, timeZone)) {
-        dayStart = '2020-01-01'
-    }
-
-    //timeGrace
-    let timeGrace = get(opt, 'timeGrace')
-    if (!isp0int(timeGrace)) {
-        timeGrace = 60 * 1000
-    }
-    timeGrace = cint(timeGrace)
-
-    //useDryRun
-    let useDryRun = get(opt, 'useDryRun')
-    if (!isbol(useDryRun)) {
-        useDryRun = false
-    }
-
-    //useShowLog
-    let useShowLog = get(opt, 'useShowLog')
-    if (!isbol(useShowLog)) {
-        useShowLog = false
-    }
+    let rb = await saveNative(name, type, endpoint, symbol, plan.base, cfg, plan.baseKey, fdData, io)
 
     //aggregate, 合併為以timeZone之界線起訖之各根, 存於plan.key之資料夾; 乾跑時不合併
-    let fd = path.resolve(fdData, name, type, plan.key)
     let r = {
         segments: [],
         missing: [],
@@ -191,14 +191,11 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
 }
 
 
-//saveNative, 直接下載原生週期(interval為週期表之鍵)之分段並存檔(引數已由saveData檢查); folder為存檔之資料夾名; fdData為saveData已讀取並檢查之根資料夾; io為內部之輸出(io.gapStore為該資料夾之紀錄)
-let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdData, io = {}) => {
+//saveNative, 直接下載原生週期(interval為週期表之鍵)之分段並存檔(引數已由saveData檢查); cfg為saveData已讀取並檢查之選項 { timeZone, dayStart, timeGrace, timeBudget, useDryRun, useShowLog, fo, go }; folder為存檔之資料夾名; fdData為saveData已讀取並檢查之根資料夾; io為內部之輸出(io.gapStore為該資料夾之紀錄)
+let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdData, io = {}) => {
 
-    //timeZone
-    let timeZone = get(opt, 'timeZone')
-    if (!isestr(timeZone)) {
-        timeZone = 'Asia/Taipei'
-    }
+    //timeZone, dayStart, timeGrace, timeBudget, useDryRun, useShowLog, fo, go, 已於saveData檢查, 檢查之值即使用之值
+    let { timeZone, dayStart, timeGrace, timeBudget, useDryRun, useShowLog, fo, go } = cfg
 
     //ott
     let ott = (input) => {
@@ -223,50 +220,12 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
     //hourInterval, 每筆檔案儲存時長
     let hourInterval = kp[interval].hourInterval
 
-    //dayStart
-    let dayStart = get(opt, 'dayStart')
-    if (!isDayStart(dayStart, timeZone)) {
-        dayStart = '2020-01-01'
-    }
-
     //timeStart
     let timeStart = `${dayStart}T00:00:00`
 
-    //timeGrace, 名目收棒後之寬限(毫秒)
-    let timeGrace = get(opt, 'timeGrace')
-    if (!isp0int(timeGrace)) {
-        timeGrace = 60 * 1000
-    }
-    timeGrace = cint(timeGrace)
-
-    //timeBudget, 每次呼叫處理舊分段之時間上限(毫秒), 0代表不限
-    let timeBudget = get(opt, 'timeBudget')
-    if (!isp0int(timeBudget)) {
-        timeBudget = 0
-    }
-    timeBudget = cint(timeBudget)
-
-    //useDryRun
-    let useDryRun = get(opt, 'useDryRun')
-    if (!isbol(useDryRun)) {
-        useDryRun = false
-    }
-
-    //useShowLog
-    let useShowLog = get(opt, 'useShowLog')
-    if (!isbol(useShowLog)) {
-        useShowLog = false
-    }
-
-    //fo, go, 重試與逾時、標註缺根之選項(已由saveData檢查)
-    let fo = getFetchOpts(opt)
-    let go = getGapOpts(opt)
-
-    //fd
+    //fd, 資料夾可為目錄連結; 建不起來即拋(固定訊息, 先於任何連網)
     let fd = path.resolve(fdData, name, type, folder)
-    if (!fsIsFolder(fd)) {
-        fsCreateFolder(fd)
-    }
+    ensureFolder(fd)
     // console.log('fd', fd)
 
     //_timeStart
@@ -283,15 +242,14 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
     //rts, 生成_timeStart至_timeEnd內每4小時資訊
     let rts = []
     let t = _timeStart
-    let vt = ott(_timeStart, 'YYYY-MM-DDTHH:mm:ss')
     let n = -hourInterval
     while (true) {
 
         //n
         n += hourInterval //每hourInterval小時
 
-        //t
-        t = vt.add(n, 'hour').format('YYYY-MM-DDTHH:mm:ss')
+        //t, 自起點加n小時之牆鐘字串(固定偏移之線性加法, 不經dayjs與主機時區, 日光節約時區之主機亦同)
+        t = addHour(_timeStart, n)
         // console.log('t', t)
 
         //tag
@@ -342,6 +300,9 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
     //att, 本次各分段之嘗試, 於全部分段處理完後才分類(可達與否須看整次執行)並更新紀錄檔
     let att = []
 
+    //writeErr, 分段檔寫入失敗之首個錯誤(固定訊息); 不中斷其餘分段, 全部處理完並更新紀錄後拋出
+    let writeErr = null
+
     //偵測既有檔案完整者不抓, 若沒檔案或不完整就下載
     let csFin = ''
     let items = []
@@ -373,7 +334,7 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
             let tag = get(rts, `${k}.tag`)
             let ts = get(rts, `${k}.t`)
             let te = get(rts, `${k + 1}.t`)
-            te = ott(te, 'YYYY-MM-DDTHH:mm:ss').add(-1, 'second').format('YYYY-MM-DDTHH:mm:ss') //截止時間須-1秒, 避免抓到下個時間段之起始數據
+            te = addSecond(te, -1) //截止時間須-1秒, 避免抓到下個時間段之起始數據(同上, 不經dayjs與主機時區)
             // console.log(`get(rts, k)`, get(rts, k))
             // console.log(`get(rts, k+1)`, get(rts, k + 1))
 
@@ -538,13 +499,21 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
             }
             // console.log(tag, 'cs', cs)
 
-            //save, 寫檔後將檔案修改時間設為送出請求前之時刻, 單一時間段寫檔失敗不中斷其他時間段
+            //save, 原子寫入(同夾暫存檔再改名, 行程中途結束不留半份檔), 寫檔後將檔案修改時間設為送出請求前之時刻; 寫檔失敗不得當成成功: 不中斷其餘分段(已寫成者保留), 全部處理完並更新紀錄後以首個錯誤(固定訊息, 不帶路徑, 錯誤碼於err.code)reject
             try {
-                fs.writeFileSync(fp, cs, 'utf8')
-                fs.utimesSync(fp, new Date(), new Date(tReq))
+                chkFsResult(fsWriteTextAtomic(fp, cs), 'failed to write the segment file')
+                try {
+                    fs.utimesSync(fp, new Date(), new Date(tReq))
+                }
+                catch (err) {
+                    chkFsResult({ error: err }, 'failed to set the modification time of the segment file')
+                }
             }
             catch (err) {
-                console.log(`can not save file`, fp, err)
+                console.log(`can not save file for ${name} ${type} [${ts}] -> [${te}]`, err.message, err.code)
+                if (writeErr === null) {
+                    writeErr = err
+                }
                 continue
             }
 
@@ -605,6 +574,11 @@ let saveNative = async(name, type, endpoint, symbol, interval, opt, folder, fdDa
 
         //有變動(或既有紀錄檔不合格, 以本次之紀錄覆蓋, 無紀錄則刪除)才寫一次
         saveGaps()
+    }
+
+    //check, 分段檔寫入失敗: 已寫成之分段與紀錄保留, 以首個錯誤(固定訊息)reject(不回傳看似成功之結果)
+    if (writeErr !== null) {
+        throw writeErr
     }
 
     //timeLast, timeKeep

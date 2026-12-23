@@ -7,13 +7,10 @@ import size from 'lodash-es/size.js'
 import split from 'lodash-es/split.js'
 import trim from 'lodash-es/trim.js'
 import sep from 'wsemi/src/sep.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import cint from 'wsemi/src/cint.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
 import istime from 'wsemi/src/istime.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
+import { checkZoneName } from './intervals.mjs'
 
 
 ot.extend(utc)
@@ -28,12 +25,12 @@ ot.extend(timezone)
  *
  * @function checkDataComplete
  * @param {String} c - 分段檔內容(CSV字串)
- * @param {Object} [opt={}] - 設定參數
- * @param {Integer} opt.dataNum - 分段應有筆數
- * @param {Integer} opt.dataSec - 每筆時長(秒)
- * @param {Number} opt.mtimeMs - 檔案修改時間(毫秒)，未給時無法確認是否已收棒而回傳不完整
- * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數
- * @param {String} [opt.timeZone='Asia/Taipei'] - 解析檔內時間字串所用之時區(IANA 時區名)
+ * @param {Object} [opt={}] - 設定參數(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be a readable object')
+ * @param {Integer} opt.dataNum - 分段應有筆數(正整數，接受數字字串)；決定判定基準，未給或無效即拋'invalid opt.dataNum: must be a positive integer'(不帶輸入值)
+ * @param {Integer} opt.dataSec - 每筆時長(秒；正整數，接受數字字串)；決定判定基準，未給或無效即拋'invalid opt.dataSec: must be a positive integer'(不帶輸入值)
+ * @param {Number} opt.mtimeMs - 檔案修改時間(毫秒；有限數)，未給或無效時無法確認是否已收棒而回傳不完整('noMtime')
+ * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數(0至2147483647之整數，接受數字字串)；給了而無效(負數、小數、Infinity、NaN、'0x10'、超過上限)改用預設，不拋(Infinity會使分段永遠被判為未收棒而每次重抓，故不接受)
+ * @param {String} [opt.timeZone='Asia/Taipei'] - 解析檔內時間字串所用之時區(IANA 時區名)；決定資料口徑，給了而非非空字串、或執行環境之Intl不支援即拋'invalid opt.timeZone: must be a non-empty string'或'invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. ...'
  * @returns {Object} 回傳物件 { complete, reason }，complete為是否完整，reason為不完整原因：'empty'(無內容)、'invalidRow'(末列殘缺)、'count'(筆數不符)、'noMtime'(未給檔案修改時間)、'beforeClose'(擷取時刻未晚於名目收棒加寬限)，完整時為''
  * @example
  *
@@ -59,35 +56,28 @@ ot.extend(timezone)
  */
 let checkDataComplete = (c, opt = {}) => {
 
-    //dataNum
-    let dataNum = get(opt, 'dataNum')
-    if (!ispint(dataNum)) {
-        throw new Error('invalid opt.dataNum')
-    }
-    dataNum = cint(dataNum)
+    //rd, opt本身給了而非一般物件(陣列、函數等)或不可讀者, 其後之嚴格鍵即拋'invalid opt: must be a readable object'
+    let rd = getOptReader('w-dwdata-binance checkDataComplete', opt)
 
-    //dataSec
-    let dataSec = get(opt, 'dataSec')
-    if (!ispint(dataSec)) {
-        throw new Error('invalid opt.dataSec')
+    //dataNum, dataSec, 必給之判定基準(分段應有之筆數與每筆時長, 決定資料口徑), 未給或無效即拋(不帶輸入值)
+    let dataNum = rd.strictInt('dataNum', null, { min: 1 }, 'a positive integer')
+    if (dataNum === null) {
+        throw new Error('invalid opt.dataNum: must be a positive integer')
     }
-    dataSec = cint(dataSec)
-
-    //mtimeMs
-    let mtimeMs = get(opt, 'mtimeMs')
-
-    //timeGrace
-    let timeGrace = get(opt, 'timeGrace')
-    if (!isp0int(timeGrace)) {
-        timeGrace = 60 * 1000
+    let dataSec = rd.strictInt('dataSec', null, { min: 1 }, 'a positive integer')
+    if (dataSec === null) {
+        throw new Error('invalid opt.dataSec: must be a positive integer')
     }
-    timeGrace = cint(timeGrace)
 
-    //timeZone
-    let timeZone = get(opt, 'timeZone')
-    if (!isestr(timeZone)) {
-        timeZone = 'Asia/Taipei'
-    }
+    //mtimeMs, 檔案修改時間(毫秒); 未給或無效視為無法確認是否已收棒(回傳'noMtime', 判為不完整而重抓, 偏安全之一側)
+    let mtimeMs = rd.num('mtimeMs', null, {}, 'a finite number')
+
+    //timeGrace, 名目收棒後之寬限毫秒數; 給了而無效(含Infinity、負數、超出計時器上限)改用預設, 免得永遠判為未收棒而每次重抓
+    let timeGrace = rd.int('timeGrace', 60 * 1000, { use: 'timer' }, 'an integer from 0 to 2147483647')
+
+    //timeZone, 解析檔內時間字串所用之時區(決定資料口徑), 給了而非非空字串、或執行環境不支援即拋(訊息同saveData, 先於任何判定)
+    let timeZone = rd.strict('timeZone', 'Asia/Taipei', isestr, 'a non-empty string')
+    checkZoneName(timeZone)
 
     //s, 各列
     let s = sep(c, '\n')
@@ -127,13 +117,12 @@ let checkDataComplete = (c, opt = {}) => {
     }
 
     //check, 無檔案修改時間則無法確認是否已收棒
-    if (!isnum(mtimeMs)) {
+    if (mtimeMs === null) {
         return {
             complete: false,
             reason: 'noMtime',
         }
     }
-    mtimeMs = cdbl(mtimeMs)
 
     //tClose, 末列名目收棒時刻
     let tClose = ot.tz(timeStart, timeZone).valueOf() + dataSec * 1000

@@ -13,7 +13,7 @@ import syncMetrics from './syncMetrics.mjs'
 import aggregateMetrics from './aggregateMetrics.mjs'
 
 
-let WDwdataBinace = () => {
+let WDwdataBinance = () => {
     let r = {
         downloadData,
         saveData,
@@ -35,4 +35,4 @@ let WDwdataBinace = () => {
 }
 
 
-export default WDwdataBinace
+export default WDwdataBinance

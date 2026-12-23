@@ -3,8 +3,9 @@ import fs from 'fs'
 import path from 'path'
 import http from 'http'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 import { FUNDING_FOLDER } from '../src/saveFunding.mjs'
+import { checkPathRoot } from '../src/checkPaths.mjs'
 
 
 //規格: sgud/rule/rulebook.md W23(組成路徑之參數: 各入口同一判定, 先於任何連網、建夾、寫檔、啟動計時器)、W11(syncData之同步間隔)、W25(opt本身與已移除之opt.proxy)、W32(metrics之各入口同一判定; symbol組成網址之一段); README〈Breaking changes〉
@@ -14,7 +15,7 @@ let fdRoot = path.resolve('./test/_tmp/api-entrances')
 //deep, 根資料夾置於多層之下: 即使判定失效, '..'類之值仍落在測試夾之內
 let deep = path.join(fdRoot, 'a', 'b', 'c', 'data')
 
-let wdd = WDwdataBinace()
+let wdd = WDwdataBinance()
 
 let SEG = (k) => `invalid ${k}: must be a single file or folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
 
@@ -314,6 +315,36 @@ describe('api-entrances', function() {
         }
         assert.strictEqual(n, 10 * 12 + 3 * 2, '前提: 入口與無效值之組合數')
         assert.deepStrictEqual([reqs, writes, t.delays, fs.existsSync(path.join(fdRoot, 'a'))], [0, [], [], false])
+    })
+
+    it('N2c 各入口之根資料夾為純空白字串(含全形空白、不換行空白、U+FEFF)即拒(經 path.resolve 會成為名稱為空白之資料夾), 固定訊息, 不連網、不建夾、不寫檔、未啟動計時器', async function() {
+        //W23(BN10): 根資料夾之判定 chkPath 帶 nonBlank; 訊息 'invalid <名稱>: must be a non-blank string'(不回顯值)
+        let t = spyTimers()
+        let log = captureLog()
+        let n = 0
+        reqs = 0
+        guardFs()
+        try {
+            for (let en of ENTRIES.filter((e) => !e.noFdData)) {
+                let required = en.id === 'readFunding' || en.id === 'readGaps' || en.id === 'readMetrics'
+                let key = required ? 'fdData' : 'opt.fdData'
+                for (let [i, v] of [' ', '   ', '\t', ' \n ', '\u3000', '\u00a0', '\ufeff'].entries()) {
+                    await refused(en, { name: 'BTC', type: 'price', folder: '4hr', fdData: v }, `invalid ${key}: must be a non-blank string`, `${en.id} 第${i}案`)
+                    n++
+                }
+            }
+        }
+        finally {
+            unguardFs()
+            log.restore()
+            t.restore()
+        }
+        assert.strictEqual(n, 10 * 7, '前提: 入口與純空白值之組合數')
+        assert.deepStrictEqual([reqs, writes, t.delays], [0, [], []])
+        //含空白但非純空白者為合格之路徑(不誤拒)
+        for (let v of [' a', 'a ', './data', 'my data', 'D:/x y']) {
+            assert.doesNotThrow(() => checkPathRoot(v, 'opt.fdData'), v)
+        }
     })
 
     it('N2b opt.fdData為undefined與null(含未列此鍵)視為未給, K線寫到<工作目錄>/data', async function() {
@@ -629,6 +660,67 @@ describe('api-entrances', function() {
             process.chdir(cwd)
             log.restore()
             t.restore()
+        }
+    })
+
+    it('N10 主入口之檔名與工廠名為 WDwdataBinance(Binance), 舊拼寫(少一個 n)之檔不存在、不另掛舊名', function() {
+        //規格: README〈Breaking changes〉(主入口更名, 不留舊名之相容層); 規則帳本 W39
+        assert.strictEqual(typeof WDwdataBinance, 'function')
+        assert.strictEqual(WDwdataBinance.name, 'WDwdataBinance')
+        assert.strictEqual(fs.existsSync(path.resolve('./src/WDwdataBinance.mjs')), true)
+        assert.strictEqual(fs.existsSync(path.resolve(`./src/WDwdataBina${'ce'}.mjs`)), false, '舊拼寫之檔不存在')
+        //函數集合不變(更名不增減函數)
+        assert.deepStrictEqual(Object.keys(WDwdataBinance()).sort(), ['aggregateFunding', 'aggregateMetrics', 'downloadData', 'downloadFunding', 'downloadMetrics', 'getIntervalPlan', 'readFunding', 'readGaps', 'readMetrics', 'saveData', 'saveFunding', 'saveMetrics', 'syncData', 'syncFunding', 'syncMetrics'])
+        //打包設定之入口檔名同為新名(toolg/gDistRollup.mjs 之 fns)
+        let rollup = fs.readFileSync(path.resolve('./toolg/gDistRollup.mjs'), 'utf8')
+        assert.ok(rollup.includes(`fns: 'WDwdataBinance.mjs'`), 'gDistRollup 之 fns')
+        assert.ok(!rollup.includes(`WDwdataBina${'ce'}`))
+    })
+
+    it('N11 syncData、syncFunding與syncMetrics: run 重複呼叫不重複建立計時器, stop 後計時器全數清除, stop 後可再 run', async function() {
+        //W11: 修前 run 每呼叫一次即建立一個計時器, 重複呼叫令前一個計時器失去引用而 stop 停不掉
+        let si = globalThis.setInterval
+        let ci = globalThis.clearInterval
+        let created = []
+        let cleared = []
+        globalThis.setInterval = () => {
+            created.push(created.length + 1)
+            return created.length
+        }
+        globalThis.clearInterval = (id) => {
+            cleared.push(id)
+        }
+        let entries = [
+            ['syncData', () => wdd.syncData('S', 'price', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync11'), dayStart: recent, timeZone: 'UTC', interval: '1day', useShowLog: true })],
+            ['syncFunding', () => wdd.syncFunding('S', 'funding', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync11'), dayStart: recent, timeRequestGap: 0, useShowLog: true })],
+            ['syncMetrics', () => wdd.syncMetrics('S', 'metrics', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'sync11'), dayStart: recent, timeZone: 'UTC', timeRequestGap: 0, useShowLog: true })],
+        ]
+        let log = captureLog()
+        try {
+            for (let [id, make] of entries) {
+                created.length = 0
+                cleared.length = 0
+                let p = make()
+                p.run()
+                p.run()
+                p.stop()
+                assert.strictEqual(created.length, 1, `${id} 重複 run 只建立一個計時器`)
+                assert.deepStrictEqual(cleared, [1], `${id} stop 清除全部計時器`)
+                await log.waitFor(`${id} finish`, 1) //第一輪結束(重入旗標已放開)才再 run
+                //stop 後可再 run
+                p.run()
+                p.stop()
+                assert.strictEqual(created.length, 2, `${id} stop 後再 run 建立新計時器`)
+                assert.deepStrictEqual(cleared, [1, 2], `${id} 第二次 stop 清除之`)
+                //未 run 即 stop 不拋
+                make().stop()
+                await log.waitFor(`${id} finish`, 2)
+            }
+        }
+        finally {
+            log.restore()
+            globalThis.setInterval = si
+            globalThis.clearInterval = ci
         }
     })
 

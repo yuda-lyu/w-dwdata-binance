@@ -7,7 +7,7 @@ import { fundingPace } from '../src/downloadFunding.mjs'
 import * as dm from '../src/downloadMetrics.mjs'
 import * as sm from '../src/saveMetrics.mjs'
 import saveData from '../src/saveData.mjs'
-import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 import { install, setNow, uninstall } from './tools/fakeClock.mjs'
 import { makeZip } from './tools/zipFixture.mjs'
 
@@ -16,7 +16,7 @@ import { makeZip } from './tools/zipFixture.mjs'
 //全程只連本機假資料檔伺服器(listen(0))與假時鐘, 不連真實交易所; 重試與節制之等待由 timers.sleep 注入(記錄毫秒數並令假時鐘前進, 不真的等待)
 //新模組以命名空間匯入(修前版無此檔時整檔載入失敗, 即為紅)
 
-//downloadMetrics, saveMetrics: 直接匯入之預設匯出(另以WDwdataBinace()之掛出各呼叫一次)
+//downloadMetrics, saveMetrics: 直接匯入之預設匯出(另以WDwdataBinance()之掛出各呼叫一次)
 let downloadMetrics = (...a) => dm.default(...a)
 let saveMetrics = (...a) => sm.default(...a)
 
@@ -268,7 +268,7 @@ describe('api-metrics', function() {
         assert.ok(ms31.some((v, i) => i > 0 && v < ms31[i - 1]), '前提: 未排序')
         assert.strictEqual(exp.length, 576)
         assert.ok(exp.some((r) => r.values.includes('')) && exp.some((r) => r.values.includes('0E-8')), '前提: 含空值與0E-8')
-        let r = await WDwdataBinace().downloadMetrics(ep(), SYM, '2024-01-30T00:00:00', '2024-01-31T23:59:59', { timeZone: 'UTC' })
+        let r = await WDwdataBinance().downloadMetrics(ep(), SYM, '2024-01-30T00:00:00', '2024-01-31T23:59:59', { timeZone: 'UTC' })
         assert.deepStrictEqual(r, exp.map((v) => recOf(v, 0)))
         assert.ok(r.some((v) => v.countToptraderLongShortRatio === null) && r.some((v) => v.countLongShortRatio === 0), '空值為null、0E-8為0')
         assert.deepStrictEqual(reqs.map((q) => q.raw), [`/m/${SYM}/${SYM}-metrics-2024-01-30.zip`, `/m/${SYM}/${SYM}-metrics-2024-01-31.zip`], '請求之原始網址(不帶?)')
@@ -450,7 +450,7 @@ describe('api-metrics', function() {
         assert.deepStrictEqual(waits, [], '資金費率剛請求過, metrics不等')
         fundingPace.last = null
         dm.metricsPace.last = Date.now()
-        await quiet(() => WDwdataBinace().downloadFunding(`${ep()}/funding`, SYM, '2024-01-30T00:00:00', '2024-01-30T23:59:59', { timeZone: 'UTC', retryTimes: 0 }))
+        await quiet(() => WDwdataBinance().downloadFunding(`${ep()}/funding`, SYM, '2024-01-30T00:00:00', '2024-01-30T23:59:59', { timeZone: 'UTC', retryTimes: 0 }))
         assert.deepStrictEqual(waits, [], 'metrics剛請求過, 資金費率不等')
         //同時進行之兩次呼叫: 第一個請求被扣住期間, 第二個呼叫之請求不送出(否定斷言之觀察窗)
         reqs = []
@@ -471,7 +471,7 @@ describe('api-metrics', function() {
         dm.metricsPace.last = null
         fundingPace.last = null
         script = [{ hold: true }]
-        let pf = quiet(() => WDwdataBinace().downloadFunding(`${ep()}/funding`, SYM, '2024-01-30T00:00:00', '2024-01-30T23:59:59', { timeZone: 'UTC', retryTimes: 0 }))
+        let pf = quiet(() => WDwdataBinance().downloadFunding(`${ep()}/funding`, SYM, '2024-01-30T00:00:00', '2024-01-30T23:59:59', { timeZone: 'UTC', retryTimes: 0 }))
         await arrive(1)
         let pm = downloadMetrics(ep(), SYM, '2024-01-30T00:00:00', '2024-01-30T23:59:59', { timeZone: 'UTC' })
         let arrived = await Promise.race([arrive(2).then(() => true), new Promise((resolve) => setTimeout(() => resolve(false), 5000))])
@@ -501,7 +501,7 @@ describe('api-metrics', function() {
     it('M6 saveMetrics首次: 自dayStart(依時區之00:00)起逐日取至現在之前一日, 依台北之月寫入月檔(各欄為原字串), 資料夾為<type>/metrics; 無檔之日列於missingDays', async function() {
         //W29: 落檔之格式、分月、回傳
         let fdData = path.join(fdRoot, 'm6')
-        let r = await WDwdataBinace().saveMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-01-30' })
+        let r = await WDwdataBinance().saveMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-01-30' })
         let s = Date.parse('2024-01-29T16:00:00Z')
         let exp = rowsIn(s, NOW0)
         assert.deepStrictEqual(daysOf(reqs), ['2024-01-29', '2024-01-30', '2024-01-31', '2024-02-01', '2024-02-02', '2024-02-03', '2024-02-04'])
@@ -610,7 +610,7 @@ describe('api-metrics', function() {
         let jan = fs.readFileSync(path.join(fd, '20240101000000.csv'), 'utf8')
         await saveMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-01-30' })
         assert.strictEqual(fs.readFileSync(path.join(fd, '20240101000000.csv'), 'utf8'), jan, '較舊者不動')
-        assert.throws(() => WDwdataBinace().readMetrics(fdData, 'BTC', 'metrics'), (e) => e.message === 'invalid metrics file: 20240101000000.csv')
+        assert.throws(() => WDwdataBinance().readMetrics(fdData, 'BTC', 'metrics'), (e) => e.message === 'invalid metrics file: 20240101000000.csv')
         //無合格之月檔而起點(dayStart)晚於不合格月檔之月首: 該月未被本次涵蓋整月, 不刪
         let fdData2 = path.join(fdRoot, 'm10b')
         let fd2 = fdOf(fdData2)
@@ -638,7 +638,7 @@ describe('api-metrics', function() {
         //W30: readMetrics
         let fdData = path.join(fdRoot, 'm11')
         await saveMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-01-30' })
-        let rd = WDwdataBinace().readMetrics(fdData, 'BTC', 'metrics')
+        let rd = WDwdataBinance().readMetrics(fdData, 'BTC', 'metrics')
         let dl = await downloadMetrics(ep(), SYM, '2024-01-30T00:00:00', '2024-02-05T23:59:59', { timeZone: 'Asia/Taipei' })
         assert.strictEqual(rd.length, rowsIn(Date.parse('2024-01-29T16:00:00Z'), NOW0).length)
         assert.deepStrictEqual(rd, dl)
@@ -679,7 +679,7 @@ describe('api-metrics', function() {
         })
         script = [{ hold: true }]
         try {
-            let p = WDwdataBinace().syncMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-02-03', timeRequestGap: '0', timeSyncInterval: '600000', useShowLog: true })
+            let p = WDwdataBinance().syncMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-02-03', timeRequestGap: '0', timeSyncInterval: '600000', useShowLog: true })
             p.run()
             await arrive(1)
             ticks[0]()
@@ -718,7 +718,7 @@ describe('api-metrics', function() {
         let opens = fs.readdirSync(fdk).filter((n) => n.endsWith('.csv')).sort()
             .flatMap((n) => fs.readFileSync(path.join(fdk, n), 'utf8').split('\n').filter((l) => l !== '').map((l) => l.split(', ')[0]))
         let rs = sm.readMetrics(fdData, 'BTC', 'metrics')
-        let bars = WDwdataBinace().aggregateMetrics(rs, '1day', opt)
+        let bars = WDwdataBinance().aggregateMetrics(rs, '1day', opt)
         assert.ok(opens.length >= 6, '前提: 合併出多根日線')
         assert.deepStrictEqual(bars.map((v) => v.time), opens)
         //各根: 筆數與最晚一筆; 各欄為根內最晚有值者(以對照重算)

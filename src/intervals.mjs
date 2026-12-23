@@ -119,6 +119,20 @@ let getIntervals = () => {
 }
 
 
+//checkZoneName, 時區名之判定(內部使用; getOffsets與downloadData共用): 須為非空字串且為執行環境之Intl所支援, 否則拋錯(訊息不帶輸入值); 回傳以該時區建立之Intl.DateTimeFormat(longOffset)
+let checkZoneName = (timeZone) => {
+    if (!isestr(timeZone)) {
+        throw new Error(`invalid opt.timeZone: must be a non-empty string`)
+    }
+    try {
+        return new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+    }
+    catch (err) {
+        throw new Error(`invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. 'Etc/GMT-8'`)
+    }
+}
+
+
 /**
  * 取得時區於期間內出現之各UTC偏移(分鐘，東為正，由小到大不重複)。偏移以Intl之longOffset取得(不經dayjs，dayjs會把絕對值16以內之偏移值當成小時)。
  * 期間為dayStart前1天至現在後366天(每7天取樣)，含未來1年使後續之同步(syncData)不會跨入偏移變動。
@@ -140,18 +154,9 @@ let getIntervals = () => {
  *
  */
 let getOffsets = (timeZone, dayStart = '2020-01-01') => {
-    if (!isestr(timeZone)) {
-        throw new Error(`invalid opt.timeZone: must be a non-empty string`)
-    }
+    let fmt = checkZoneName(timeZone)
     if (!isDayStart(dayStart, timeZone)) {
         dayStart = '2020-01-01'
-    }
-    let fmt = null
-    try {
-        fmt = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
-    }
-    catch (err) {
-        throw new Error(`invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. 'Etc/GMT-8'`)
     }
     let offsetAt = (t) => {
         let p = fmt.formatToParts(new Date(t)).find((v) => v.type === 'timeZoneName')
@@ -180,6 +185,26 @@ let getOffsets = (timeZone, dayStart = '2020-01-01') => {
 }
 
 
+//DESC_DAY, opt.dayStart之種類描述(同fundingCommon之checkTime所用之時間下限)
+let DESC_DAY = 'a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'
+
+//readDayStart, 起始日(內部使用; 未給為'2020-01-01'): 決定資料口徑(分段起點、資料夾名), 給了而無效即拋'invalid opt.dayStart: must be ...'(不回顯輸入值); 此處只做文字判定, 換算判定須timeZone, 由其後之readTimeZone為之
+let readDayStart = (rd) => {
+    return rd.strict('dayStart', '2020-01-01', isDayStart, DESC_DAY)
+}
+
+//readTimeZone, 時區(內部使用; 未給為'Asia/Taipei'): 決定資料口徑(時間標示、分段起點), 非字串或空字串、讀取拋錯即拋'invalid opt.timeZone: must be a non-empty string', 其餘檢測同getOffsets;
+//給了dayStart者(readDayStart之回傳), 時區通過後另做其換算判定(00:00依該時區不早於1970-01-01T00:00:00Z), 不過即拋opt.dayStart之訊息
+let readTimeZone = (rd, dayStart) => {
+    let v = rd.strict('timeZone', 'Asia/Taipei', isestr, 'a non-empty string')
+    getOffsets(v, dayStart)
+    if (dayStart !== undefined && !isDayStart(dayStart, v)) {
+        throw new Error(`invalid opt.dayStart: must be ${DESC_DAY}`)
+    }
+    return v
+}
+
+
 /**
  * 依週期鍵、時區與opt.aggregateFrom決定取得方式(直接下載原生週期或由較短之原生週期合併)、存檔資料夾名與基底週期。
  * aggregateFrom未給(undefined或null)時為'auto'，不分週期鍵。
@@ -193,8 +218,8 @@ let getOffsets = (timeZone, dayStart = '2020-01-01') => {
  * @param {String} interval - 週期鍵，見getIntervals
  * @param {Object} [opt={}] - 設定參數(一般物件；undefined與null視為未給，其餘拋'invalid opt: must be a readable object')
  * @param {String} [opt.aggregateFrom='auto'] - 'auto'、'none'或基底週期鍵；undefined與null視為未給，給了而無效者拋錯
- * @param {String} [opt.timeZone='Asia/Taipei'] - 時區
- * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始日(其00:00依timeZone不早於1970-01-01T00:00:00Z，其餘用預設)，供檢查期間內之偏移與組資料夾名
+ * @param {String} [opt.timeZone='Asia/Taipei'] - 時區；決定資料口徑，undefined與null視為未給，給了而非非空字串或無效者拋錯
+ * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始日(存在之日期YYYY-MM-DD，其00:00依timeZone不早於1970-01-01T00:00:00Z)，供檢查期間內之偏移與組資料夾名；決定資料口徑，undefined與null視為未給，給了而無效即拋'invalid opt.dayStart: must be ...'(不改用預設)
  * @returns {Object} 回傳物件 { interval, mode, key, base, baseKey, count, dataSec, utcOffset }，mode為'native'(直接下載)或'aggregate'(合併)，key為輸出之資料夾名，base為下載之週期鍵，baseKey為下載之資料夾名(直接下載時同key)，count為每根目標由幾根基底合併，dataSec為目標每根秒數，utcOffset為時區之UTC偏移分鐘數('none'或期間內偏移有變動時為null)
  * @example
  *
@@ -222,27 +247,15 @@ let getIntervalPlan = (interval, opt = {}) => {
     }
     let dataSec = kp[interval].dataSec
 
-    //opt本身, undefined與null視為未給, 其餘須為一般物件(否則拋'invalid opt: must be a readable object'); 其後之鍵仍以get讀取(undefined與null之opt亦可)
-    getReader('getIntervalPlan', opt)
+    //rd, opt本身, undefined與null視為未給, 其餘須為一般物件(否則拋'invalid opt: must be a readable object'); 其後之鍵皆經rd讀取(每鍵只讀一次)
+    let rd = getReader('getIntervalPlan', opt)
 
     //aggregateFrom, undefined與null視為未給(改用'auto'), 給了而無效即拋(決定資料口徑, 改用預設會使輸出靜默錯置)
-    let aggregateFrom = get(opt, 'aggregateFrom')
-    if (aggregateFrom === undefined || aggregateFrom === null) {
-        aggregateFrom = 'auto'
-    }
-    if (!isestr(aggregateFrom) || (aggregateFrom !== 'auto' && aggregateFrom !== 'none' && !hasOwn(kp, aggregateFrom))) {
-        throw new Error(`invalid opt.aggregateFrom: must be one of auto, none, ${ks.join(', ')}`)
-    }
+    let aggregateFrom = rd.strict('aggregateFrom', 'auto', (v) => isestr(v) && (v === 'auto' || v === 'none' || hasOwn(kp, v)), `one of auto, none, ${ks.join(', ')}`)
 
-    //timeZone, dayStart
-    let timeZone = get(opt, 'timeZone')
-    if (!isestr(timeZone)) {
-        timeZone = 'Asia/Taipei'
-    }
-    let dayStart = get(opt, 'dayStart')
-    if (!isDayStart(dayStart, timeZone)) {
-        dayStart = '2020-01-01'
-    }
+    //dayStart, timeZone, 皆決定資料口徑, 給了而無效即拋
+    let dayStart = readDayStart(rd)
+    let timeZone = readTimeZone(rd, dayStart)
 
     //offsets, 期間內出現之各偏移(分鐘), 同時檢測timeZone(各取得方式皆先檢測, 先於任何副作用)
     let offsets = getOffsets(timeZone, dayStart)
@@ -314,5 +327,5 @@ let getIntervalPlan = (interval, opt = {}) => {
 }
 
 
-export { ANCHOR_SEC, getIntervals, getOffsets, getIntervalPlan }
+export { ANCHOR_SEC, DESC_DAY, getIntervals, checkZoneName, getOffsets, readDayStart, readTimeZone, getIntervalPlan }
 export default getIntervalPlan

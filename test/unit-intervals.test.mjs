@@ -1,6 +1,6 @@
 import assert from 'assert'
 import { getIntervals, getOffsets, getIntervalPlan } from '../src/intervals.mjs'
-import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 
 
 //規格出處: intervals.mjs 之 getIntervals、getOffsets、getIntervalPlan 之 JSDoc 與 README〈Intervals and day boundary〉(Gitea #183)
@@ -22,6 +22,7 @@ let nat = (interval, dataSec, utcOffset) => ({ interval, mode: 'native', key: in
 let KEYS = ['1m', '3m', '5m', '15m', '30m', '1hr', '2hr', '4hr', '6hr', '8hr', '12hr', '1day', '1week']
 let LEGACY6 = ['1m', '5m', '15m', '30m', '1hr', '4hr']
 let MSG_INTERVAL = `invalid interval: must be one of ${KEYS.join(', ')}`
+let MSG_DAYSTART = 'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'
 let MSG_AF = `invalid opt.aggregateFrom: must be one of auto, none, ${KEYS.join(', ')}`
 let MSG_AF_ALIGN = 'invalid opt.aggregateFrom: must be an interval that divides interval and aligns with the boundaries of timeZone'
 let MSG_DST = `invalid opt.timeZone: must be a fixed-offset time zone without daylight saving time, e.g. 'Etc/GMT+5' or '-05:00'`
@@ -239,9 +240,9 @@ describe('unit-intervals', function() {
         }
     })
 
-    it('I9 WDwdataBinace() 掛出 getIntervalPlan(不連網), 與 intervals.mjs 之同一函數', function() {
-        //規格: README 〈Intervals and day boundary〉: 可用 getIntervalPlan(interval, opt) 預先查得取得方式與資料夾名(不連網), 亦掛於 WDwdataBinace()
-        let wdd = WDwdataBinace()
+    it('I9 WDwdataBinance() 掛出 getIntervalPlan(不連網), 與 intervals.mjs 之同一函數', function() {
+        //規格: README 〈Intervals and day boundary〉: 可用 getIntervalPlan(interval, opt) 預先查得取得方式與資料夾名(不連網), 亦掛於 WDwdataBinance()
+        let wdd = WDwdataBinance()
         //W20: 另掛資金費率之 downloadFunding、saveFunding、syncFunding、readFunding、aggregateFunding(README〈Funding rate history〉)
         //W30: 另掛metrics之 downloadMetrics、saveMetrics、syncMetrics、readMetrics、aggregateMetrics(README〈Futures metrics history〉)
         assert.deepStrictEqual(Object.keys(wdd).sort(), ['aggregateFunding', 'aggregateMetrics', 'downloadData', 'downloadFunding', 'downloadMetrics', 'getIntervalPlan', 'readFunding', 'readGaps', 'readMetrics', 'saveData', 'saveFunding', 'saveMetrics', 'syncData', 'syncFunding', 'syncMetrics'])
@@ -249,22 +250,24 @@ describe('unit-intervals', function() {
         assert.deepStrictEqual(wdd.getIntervalPlan('1day', { timeZone: 'Asia/Taipei', dayStart: '2022-07-01' }), agg('1day', '+0800', '8hr', 3, 86400, 480, '20220701'))
     })
 
-    it('I10 opt.dayStart 早於 1970-01-01T00:00:00Z(文字之年份或 00:00 依 timeZone 換算)視為無效而用預設(2020-01-01); 下限以後照用', function() {
-        //規格: README〈Breaking changes〉: 時間下限 1970-01-01T00:00:00Z, K 線之 dayStart 依其慣例改用預設
+    it('I10 opt.dayStart 早於 1970-01-01T00:00:00Z(文字之年份或 00:00 依 timeZone 換算)給了而無效即拋(決定資料起點, 規格 K3 例外); getOffsets 之 dayStart 引數仍用預設; 下限以後照用', function() {
+        //規格: 輸入參數之檢測機制 K3(決定資料口徑之 opt 給了而無效即拋)、V19 格式; README〈Breaking changes〉: 時間下限 1970-01-01T00:00:00Z, K 線之 dayStart 與資金費率、metrics 同為拒絕
         let o = { timeZone: 'Etc/GMT-8' }
         let def = getIntervalPlan('1day', o)
         assert.strictEqual(def.key, '1day_tz+0800_d20200101_from8hr', '前提: 預設之資料夾名')
         //1970-01-01 於 +0800 換算為負值(只有換算判定擋得到); 0075 經 dayjs 解為 1975(只有文字判定擋得到)
         for (let v of ['0000-01-01', '0050-06-15', '0075-01-01', '0099-12-31', '0100-01-01', '1969-12-31', '1970-01-01']) {
-            assert.deepStrictEqual(getIntervalPlan('1day', { ...o, dayStart: v }), def, v)
+            assert.throws(() => getIntervalPlan('1day', { ...o, dayStart: v }), (err) => err.message === MSG_DAYSTART, v)
             assert.deepStrictEqual(getOffsets('Etc/GMT-8', v), getOffsets('Etc/GMT-8'), v)
         }
         assert.strictEqual(getIntervalPlan('1day', { ...o, dayStart: '1970-01-02' }).key, '1day_tz+0800_d19700102_from8hr')
         assert.strictEqual(getIntervalPlan('4hr', { timeZone: 'Etc/GMT+5', dayStart: '1970-01-01' }).key, '4hr_tz-0500_d19700101_from1hr')
-        //偏移之檢查期間亦自採用之 dayStart 起: Asia/Taipei 1970年代有日光節約, 採用早於下限者(改用預設)時期間內偏移固定
+        //偏移之檢查期間亦自採用之 dayStart 起: Asia/Taipei 1970年代有日光節約, getOffsets 直接呼叫給了早於下限者(改用預設)時期間內偏移固定
         assert.deepStrictEqual(getOffsets('Asia/Taipei', '1969-12-31'), [480])
         assert.deepStrictEqual(getOffsets('Asia/Taipei', '1970-01-01'), [480], '台北之1970-01-01T00:00換算為負: 改用預設')
         assert.deepStrictEqual(getOffsets('Asia/Taipei', '1970-01-02'), [480, 540])
+        //台北之1970-01-01T00:00換算為負: getIntervalPlan 拒絕(換算判定); 1970-01-02 起照用
+        assert.throws(() => getIntervalPlan('1day', { timeZone: 'Asia/Taipei', dayStart: '1970-01-01' }), (err) => err.message === MSG_DAYSTART)
         assert.deepStrictEqual(getOffsets('UTC', '1970-01-01'), [0])
         //無效之時區: 訊息照舊(不因 dayStart 之換算判定而改變)
         assert.throws(() => getIntervalPlan('1day', { timeZone: 'Bad/Zone', dayStart: '1970-01-01' }), { message: 'invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. \'Etc/GMT-8\'' })

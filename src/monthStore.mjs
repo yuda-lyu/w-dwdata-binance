@@ -6,8 +6,10 @@ import timezone from 'dayjs/plugin/timezone.js'
 import addMonth from 'wsemi/src/addMonth.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
-import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
-import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import { isFolder, ensureFolder } from './folders.mjs'
 
 
 ot.extend(utc)
@@ -111,7 +113,7 @@ let parseMonthFile = (fp, tag, timeZone, store) => {
 
 //listMonthTags, 資料夾內月檔之tag(遞增); 資料夾不存在時為空; 不符月檔檔名者(含暫存檔)不列
 let listMonthTags = (fd) => {
-    if (!fsIsFolder(fd)) {
+    if (!isFolder(fd)) { //資料夾可為目錄連結(跟進連結判定, 否則連結被當成不存在而每次從頭重抓)
         return []
     }
     let rs = []
@@ -141,19 +143,9 @@ let scanMonths = (fd, timeZone, store) => {
 }
 
 
-//writeAtomic, 原子寫入: 先寫暫存檔(名稱不符月檔之格式, 不會被當成月檔)再改名
+//writeAtomic, 原子寫入: wsemi之fsWriteTextAtomic先寫同夾暫存檔(名稱不符月檔之格式, 不會被當成月檔)再改名(占用類錯誤有界重試, 同步等待, 本套件為排程批次工具, 可接受); 失敗拋固定訊息(不帶路徑, 錯誤碼於err.code)
 let writeAtomic = (fp, text) => {
-    let fpTmp = `${fp}.${process.pid}.tmp`
-    try {
-        fs.writeFileSync(fpTmp, text, 'utf8')
-        fs.renameSync(fpTmp, fp)
-    }
-    catch (err) {
-        if (fsIsFile(fpTmp)) {
-            fs.unlinkSync(fpTmp)
-        }
-        throw err
-    }
+    chkFsResult(fsWriteTextAtomic(fp, text), 'failed to write the month file')
 }
 
 
@@ -170,9 +162,7 @@ let mergeMonth = (fd, tag, vs, timeZone, store) => {
     }
     items.sort((a, b) => a.timeMs - b.timeMs)
     if (adds.length > 0) {
-        if (!fsIsFolder(fd)) {
-            fsCreateFolder(fd)
-        }
+        ensureFolder(fd) //資料夾可為目錄連結; 建不起來即拋(固定訊息)
         writeAtomic(fp, items.map((r) => r.line).join('\n'))
     }
     return { n: items.length, added: adds.length, lastMs: items[items.length - 1].timeMs }
@@ -242,7 +232,7 @@ let saveMonthRows = (fd, rows, timeZone, store, sc, startMs, fetchComplete) => {
             let fp = path.join(fd, `${tag}.csv`)
             try {
                 if (parseMonthFile(fp, tag, timeZone, store) === null) { //同時進行之另一次呼叫可能已寫入合格之內容
-                    fs.unlinkSync(fp)
+                    chkFsResult(fsDeleteFileSafe(fp), 'failed to remove the month file') //占用類錯誤有界重試; 失敗拋固定訊息, 於下方印出
                 }
             }
             catch (err) {

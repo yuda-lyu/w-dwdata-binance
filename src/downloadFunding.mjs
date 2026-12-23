@@ -4,6 +4,7 @@ import timezone from 'dayjs/plugin/timezone.js'
 import map from 'lodash-es/map.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import pmKeyMutex from 'wsemi/src/pmKeyMutex.mjs'
 import timers from './timers.mjs'
 import { requestRows } from './requestKlines.mjs'
@@ -15,18 +16,15 @@ ot.extend(utc)
 ot.extend(timezone)
 
 
-let isPlainRow = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
-
-
 /**
- * 資金費率之一筆是否合格：物件，fundingTime為非負之安全整數(毫秒)，fundingRate為十進位數字字串，markPrice未給、null、空字串或十進位數字字串(早期之筆為空字串)，rateType未給、null或英文字母之字串。
+ * 資金費率之一筆是否合格：一般物件(wsemi之isPlainObj，陣列、函數、類別實例皆否)，fundingTime為非負之安全整數(毫秒)，fundingRate為十進位數字字串，markPrice未給、null、空字串或十進位數字字串(早期之筆為空字串)，rateType未給、null或英文字母之字串。
  *
  * @function isFundingRow
  * @param {*} v - 一筆
  * @returns {Boolean} 回傳是否合格
  */
 let isFundingRow = (v) => {
-    if (!isPlainRow(v)) {
+    if (!isPlainObj(v)) {
         return false
     }
     if (!Number.isSafeInteger(v.fundingTime) || v.fundingTime < 0) {
@@ -260,9 +258,9 @@ let toFundingRecord = (v, timeZone) => {
  * @returns {Promise} 回傳Promise，resolve回傳各筆之陣列(依時刻不遞減；區間內無資料時為空陣列)，各筆為 { time, timeMs, rate, rateText, markPrice, rateType }(見toFundingRecord)；任一頁重試後仍失敗時為undefined(不回傳不完整之結果)；endpoint、symbol、timeStart、timeEnd、opt、opt.timeZone無效時於任何連網前reject，訊息依'invalid <名稱>: must <規則>'且不帶輸入值
  * @example
  *
- * import WDwdataBinace from './src/WDwdataBinace.mjs'
+ * import WDwdataBinance from './src/WDwdataBinance.mjs'
  *
- * let wdd = WDwdataBinace()
+ * let wdd = WDwdataBinance()
  * let rs = await wdd.downloadFunding('https://fapi.binance.com/fapi/v1/fundingRate', 'BTCUSDT', '2020-01-01T00:00:00', '2020-01-03T23:59:59', { timeZone: 'UTC' })
  * console.log(rs.length, rs[0])
  * // => 9 { time: '2020-01-01T00:00:00', timeMs: 1577836800000, rate: -0.00012359, rateText: '-0.00012359', markPrice: null, rateType: 'Regular' }

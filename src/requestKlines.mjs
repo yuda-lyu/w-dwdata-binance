@@ -3,17 +3,33 @@ import some from 'lodash-es/some.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import timers from './timers.mjs'
-import readIntOpt from './opts.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 
 
-//FETCH_OPTS, 請求之選項: [名稱, 預設, iseint之範圍]; 計時毫秒用'timer'(上限2147483647, 超過時setTimeout會改以1毫秒觸發), 次數用'count'
+//FETCH_OPTS, 請求之選項: [名稱, 預設, iseint之範圍, 種類描述(opt.debug警告用)]; 計時毫秒用'timer'(上限2147483647, 超過時setTimeout會改以1毫秒觸發), 次數用'count'
 let FETCH_OPTS = [
-    ['retryTimes', 3, { use: 'count' }],
-    ['timeRetry', 1000, { use: 'timer' }],
-    ['timeRetryMax', 60 * 1000, { use: 'timer' }],
-    ['timeRequest', 30 * 1000, { use: 'timer', min: 1 }],
-    ['netFailTimes', 3, { use: 'count' }],
+    ['retryTimes', 3, { use: 'count' }, 'an integer from 0 to 4294967295'],
+    ['timeRetry', 1000, { use: 'timer' }, 'an integer from 0 to 2147483647'],
+    ['timeRetryMax', 60 * 1000, { use: 'timer' }, 'an integer from 0 to 2147483647'],
+    ['timeRequest', 30 * 1000, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647'],
+    ['netFailTimes', 3, { use: 'count' }, 'an integer from 0 to 4294967295'],
 ]
+
+
+/**
+ * 以讀取函數取得請求之選項(內部使用；saveData、syncData、downloadData於入口取得rd後共用)：皆為執行參數(不決定刪除量、資源歸屬、寫入目標與資料口徑)，undefined與null視為未給，給了而無效者改用預設，不拋錯(輸入檢測規格K3)；整數類以wsemi之rd.int讀取(iseint判定，接受數字字串並轉為數值，K7)，其後一律使用轉換值(K4)。
+ *
+ * @function readFetchOpts
+ * @param {Function} rd - 呼叫端於入口以getReader(或getNetReader)取得之讀取函數
+ * @returns {Object} 回傳物件 { retryTimes, timeRetry, timeRetryMax, timeRequest, netFailTimes }
+ */
+let readFetchOpts = (rd) => {
+    let r = {}
+    for (let [k, def, spec, desc] of FETCH_OPTS) {
+        r[k] = rd.int(k, def, spec, desc)
+    }
+    return r
+}
 
 
 /**
@@ -29,12 +45,7 @@ let FETCH_OPTS = [
  * @returns {Object} 回傳物件 { retryTimes, timeRetry, timeRetryMax, timeRequest, netFailTimes }
  */
 let getFetchOpts = (opt = {}) => {
-    let r = {}
-    for (let [k, def, spec] of FETCH_OPTS) {
-        let o = readIntOpt(opt, k, spec)
-        r[k] = o.state === 'ok' ? o.value : def
-    }
-    return r
+    return readFetchOpts(getOptReader('w-dwdata-binance getFetchOpts', opt))
 }
 
 
@@ -327,5 +338,5 @@ let requestRows = async (endpoint, params, fo, ctx = {}, hooks = {}, shape = KLI
 let requestKlines = (endpoint, params, fo, ctx, hooks) => requestRows(endpoint, params, fo, ctx, hooks, KLINE_SHAPE)
 
 
-export { FETCH_OPTS, getFetchOpts, isKlineData, classifyResult, requestRows, requestKlines }
+export { FETCH_OPTS, readFetchOpts, getFetchOpts, isKlineData, classifyResult, requestRows, requestKlines }
 export default requestKlines

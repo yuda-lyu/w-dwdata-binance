@@ -9,7 +9,7 @@ import * as opts from '../src/opts.mjs'
 import saveFunding, { FUNDING_FOLDER, monthTagOf, monthBounds, formatFundingLine, parseFundingFile, listMonthTags, readFunding } from '../src/saveFunding.mjs'
 import syncFunding from '../src/syncFunding.mjs'
 import aggregateFunding from '../src/aggregateFunding.mjs'
-import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 
 
 //規格: sgud/rule/rulebook.md W17(回應之形狀與K線之分類不變)、W18(頻率與選項)、W19(月檔之格式與檢查)、W20(readFunding、掛出)、W21(依週期彙整)、W22(參數檢測)
@@ -368,7 +368,7 @@ describe('unit-funding', function() {
         assert.ok(parseFundingFile(put(`${tag}.csv`, many.slice(0, 100000).join('\n')), tag, tz) !== null, '8MiB以內之同內容應合格')
     })
 
-    it('U7 readFunding: 資料夾不存在為空陣列; 依月遞增讀出各筆(空標記價格與空費率種類為null); 只讀月檔之檔名; 任一月檔不合格即拋(訊息含檔名); 掛於WDwdataBinace()', function() {
+    it('U7 readFunding: 資料夾不存在為空陣列; 依月遞增讀出各筆(空標記價格與空費率種類為null); 只讀月檔之檔名; 任一月檔不合格即拋(訊息含檔名); 掛於WDwdataBinance()', function() {
         //W20: readFunding 不連網、不寫檔, 不合格即拋
         let tz = 'Asia/Taipei'
         assert.deepStrictEqual(readFunding(fdRoot, 'NONE', 'funding', { timeZone: tz }), [])
@@ -398,7 +398,7 @@ describe('unit-funding', function() {
         assert.deepStrictEqual(readFunding(fdRoot, 'BTC', 'funding', { timeZone: tz }), exp)
         assert.deepStrictEqual(readFunding(fdRoot, 'BTC', 'funding'), exp, '未給opt: Asia/Taipei')
         assert.deepStrictEqual(readFunding(fdRoot, 'BTC', 'funding', null), exp, 'opt為null視為未給')
-        assert.deepStrictEqual(WDwdataBinace().readFunding(fdRoot, 'BTC', 'funding', { timeZone: tz }), exp)
+        assert.deepStrictEqual(WDwdataBinance().readFunding(fdRoot, 'BTC', 'funding', { timeZone: tz }), exp)
         //資料夾之列舉順序不定(依檔案系統)時仍依月遞增
         let rd = fs.readdirSync
         fs.readdirSync = (...a) => rd(...a).reverse()
@@ -556,13 +556,19 @@ describe('unit-funding', function() {
         let bare = Object.assign(Object.create(null), { timeMs: 3600000, rateText: '0.25' })
         let fake = { timeMs: 3600000, rateText: '0.5', [Symbol.toStringTag]: 'Array' }
         assert.deepStrictEqual(aggregateFunding([bare, fake], '4hr', { timeZone: 'UTC' }).map((v) => [v.timeMs, v.sumText, v.count]), [[0, '0.75', 2]])
+        //BN11: timeMs 為毫秒時間戳之整數, 範圍同 wsemi iseint 之 'timestamp'(微秒時間戳等過大之值拒收)
+        let TMS = 'timeMs: must be an integer millisecond timestamp from -62167219200000 to 253402300799999'
         let bads = [
-            [{ rateText: '0.1' }, 'timeMs: must be a safe integer'],
-            [{ timeMs: 'SECRET', rateText: '0.1' }, 'timeMs: must be a safe integer'],
-            [{ timeMs: 1.5, rateText: '0.1' }, 'timeMs: must be a safe integer'],
-            [{ timeMs: Infinity, rateText: '0.1' }, 'timeMs: must be a safe integer'],
-            [{ timeMs: 2 ** 53, rateText: '0.1' }, 'timeMs: must be a safe integer'],
-            [{ timeMs: '', rateText: '0.1' }, 'timeMs: must be a safe integer'],
+            [{ rateText: '0.1' }, TMS],
+            [{ timeMs: 'SECRET', rateText: '0.1' }, TMS],
+            [{ timeMs: 1.5, rateText: '0.1' }, TMS],
+            [{ timeMs: Infinity, rateText: '0.1' }, TMS],
+            [{ timeMs: 2 ** 53, rateText: '0.1' }, TMS],
+            [{ timeMs: '', rateText: '0.1' }, TMS],
+            [{ timeMs: 1700000000000000, rateText: '0.1' }, TMS], //微秒時間戳(安全整數, 但非毫秒時間戳)
+            [{ timeMs: '1700000000000000', rateText: '0.1' }, TMS],
+            [{ timeMs: 253402300800000, rateText: '0.1' }, TMS], //上限加1
+            [{ timeMs: -62167219200001, rateText: '0.1' }, TMS], //下限減1
             [{ timeMs: 1, rate: 0.1 }, 'rateText: must be a decimal string'],
             [{ timeMs: 1, rateText: 0.1 }, 'rateText: must be a decimal string'],
             [{ timeMs: 1, rateText: '1e-8' }, 'rateText: must be a decimal string'],
@@ -626,9 +632,9 @@ describe('unit-funding', function() {
         assert.throws(() => aggregateFunding([ok], '4hr', g), msgOf('invalid opt.aggregateFrom: must be one of auto, none or an interval key'))
     })
 
-    it('U9 WDwdataBinace() 掛出之資金費率函數與各模組之同一函數', function() {
+    it('U9 WDwdataBinance() 掛出之資金費率函數與各模組之同一函數', function() {
         //W20
-        let wdd = WDwdataBinace()
+        let wdd = WDwdataBinance()
         assert.strictEqual(wdd.downloadFunding, downloadFunding)
         assert.strictEqual(wdd.saveFunding, saveFunding)
         assert.strictEqual(wdd.syncFunding, syncFunding)

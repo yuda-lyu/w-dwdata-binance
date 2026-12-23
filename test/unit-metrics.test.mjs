@@ -10,7 +10,7 @@ import * as agf from '../src/aggregateFunding.mjs'
 import * as fc from '../src/fundingCommon.mjs'
 import * as opts from '../src/opts.mjs'
 import aggregateFunding from '../src/aggregateFunding.mjs'
-import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 import { makeZip } from './tools/zipFixture.mjs'
 
 
@@ -375,7 +375,7 @@ describe('unit-metrics', function() {
             rec(T + H, 4),
             rec(T + 3 * H + 10 * 60000, 5),
         ]
-        let bars = WDwdataBinace().aggregateMetrics(rs, '1hr', { timeZone: 'UTC' })
+        let bars = WDwdataBinance().aggregateMetrics(rs, '1hr', { timeZone: 'UTC' })
         assert.deepStrictEqual(bars, [
             {
                 time: '2024-01-01T00:00:00',
@@ -396,15 +396,15 @@ describe('unit-metrics', function() {
         assert.notDeepStrictEqual(bars[0].countToptraderLongShortRatio, rs[2].countToptraderLongShortRatio)
         assert.notDeepStrictEqual(bars[0].sumOpenInterest, rs[0].sumOpenInterest)
         //根內皆無值之欄為null
-        let only = WDwdataBinace().aggregateMetrics([rec(T, 9, { countLongShortRatio: null })], '1hr', { timeZone: 'UTC' })
+        let only = WDwdataBinance().aggregateMetrics([rec(T, 9, { countLongShortRatio: null })], '1hr', { timeZone: 'UTC' })
         assert.strictEqual(only[0].countLongShortRatio, null)
         //順序不拘、timeMs為數字字串
         let shuffled = [rs[4], rs[2], rs[0], rs[5], rs[3], rs[1]]
-        assert.deepStrictEqual(WDwdataBinace().aggregateMetrics(shuffled, '1hr', { timeZone: 'UTC' }), bars)
-        assert.deepStrictEqual(WDwdataBinace().aggregateMetrics(rs.map((v) => ({ ...v, timeMs: String(v.timeMs) })), '1hr', { timeZone: 'UTC' }), bars)
-        assert.deepStrictEqual(WDwdataBinace().aggregateMetrics([], '1hr'), [])
+        assert.deepStrictEqual(WDwdataBinance().aggregateMetrics(shuffled, '1hr', { timeZone: 'UTC' }), bars)
+        assert.deepStrictEqual(WDwdataBinance().aggregateMetrics(rs.map((v) => ({ ...v, timeMs: String(v.timeMs) })), '1hr', { timeZone: 'UTC' }), bars)
+        assert.deepStrictEqual(WDwdataBinance().aggregateMetrics([], '1hr'), [])
         //只取timeMs與數值欄之筆(其他鍵不影響)
-        assert.deepStrictEqual(WDwdataBinace().aggregateMetrics(rs.map((v) => ({ ...v, time: 'x', extra: 1 })), '1hr', { timeZone: 'UTC' }), bars)
+        assert.deepStrictEqual(WDwdataBinance().aggregateMetrics(rs.map((v) => ({ ...v, time: 'x', extra: 1 })), '1hr', { timeZone: 'UTC' }), bars)
     })
 
     it('R9 aggregateMetrics之各根界線與aggregateFunding同一(readBarGrid): 多時區、多週期鍵、取得方式; 台北之1day以台北00:00起訖', function() {
@@ -422,23 +422,23 @@ describe('unit-metrics', function() {
             ['1hr', { timeZone: 'Asia/Kolkata' }], ['4hr', { timeZone: 'Asia/Tokyo' }], ['12hr', { timeZone: '+05:30' }], ['15m', { timeZone: 'America/New_York' }],
         ]
         for (let [iv, opt] of combos) {
-            let a = WDwdataBinace().aggregateMetrics(recs, iv, opt)
+            let a = WDwdataBinance().aggregateMetrics(recs, iv, opt)
             let b = aggregateFunding(frs, iv, opt)
             assert.deepStrictEqual(a.map((v) => [v.time, v.timeMs, v.count]), b.map((v) => [v.time, v.timeMs, v.count]), `${iv} ${JSON.stringify(opt)}`)
         }
         //台北之1day: 台北00:00(UTC前一日16:00)起訖
-        let tpe = WDwdataBinace().aggregateMetrics([rec(Date.parse('2024-01-01T15:59:59Z'), 1), rec(Date.parse('2024-01-01T16:00:00Z'), 2)], '1day', { timeZone: 'Asia/Taipei' })
+        let tpe = WDwdataBinance().aggregateMetrics([rec(Date.parse('2024-01-01T15:59:59Z'), 1), rec(Date.parse('2024-01-01T16:00:00Z'), 2)], '1day', { timeZone: 'Asia/Taipei' })
         assert.deepStrictEqual(tpe.map((v) => [v.time, v.timeMs, v.count]), [['2024-01-01T00:00:00', Date.parse('2023-12-31T16:00:00Z'), 1], ['2024-01-02T00:00:00', Date.parse('2024-01-01T16:00:00Z'), 1]])
         //readBarGrid直接取用: 與aggregateFunding之相位一致
         let g = agf.readBarGrid(opts.getReader('x', { timeZone: 'Asia/Taipei' }), '1day')
         assert.deepStrictEqual([g.timeZone, g.step, g.phase, g.originOf(Date.parse('2024-01-01T16:00:00Z'))], ['Asia/Taipei', DAY, -8 * H, Date.parse('2024-01-01T16:00:00Z')])
         //有日光節約而須合併者拋錯(同K線)
-        assert.throws(() => WDwdataBinace().aggregateMetrics(recs, '4hr', { timeZone: 'America/New_York' }), /^Error: invalid opt\.timeZone: must be a fixed-offset time zone/)
+        assert.throws(() => WDwdataBinance().aggregateMetrics(recs, '4hr', { timeZone: 'America/New_York' }), /^Error: invalid opt\.timeZone: must be a fixed-offset time zone/)
     })
 
     it('R10 aggregateMetrics之引數檢測: records、各筆、timeMs(含重複)、數值欄、interval、opt、timeZone、dayStart、aggregateFrom給了而無效即同步拋固定訊息(不帶值)', function() {
         //W32: 一般參數與決定資料口徑之opt
-        let agg = (...a) => WDwdataBinace().aggregateMetrics(...a)
+        let agg = (...a) => WDwdataBinance().aggregateMetrics(...a)
         let ok = rec(0, 1)
         for (let v of [undefined, null, 'x', 7, {}, new Set([ok])]) {
             assert.throws(() => agg(v, '1hr'), msgOf('invalid records: must be an array'))
@@ -456,8 +456,9 @@ describe('unit-metrics', function() {
             },
         })
         assert.throws(() => agg([hostile], '1hr'), msgOf('invalid records[0]: must be a readable object'))
-        for (let v of [undefined, null, 1.5, '1.5', '0x10', NaN, Infinity, 2 ** 53, true, {}]) {
-            assert.throws(() => agg([{ ...ok, timeMs: v }], '1hr'), msgOf('invalid records[0].timeMs: must be a safe integer'), String(v))
+        //BN11: timeMs 為毫秒時間戳之整數, 範圍同 wsemi iseint 之 'timestamp'(微秒時間戳等過大之值拒收)
+        for (let v of [undefined, null, 1.5, '1.5', '0x10', NaN, Infinity, 2 ** 53, true, {}, 1700000000000000, '1700000000000000', 253402300800000, -62167219200001]) {
+            assert.throws(() => agg([{ ...ok, timeMs: v }], '1hr'), msgOf('invalid records[0].timeMs: must be an integer millisecond timestamp from -62167219200000 to 253402300799999'), String(v))
         }
         assert.throws(() => agg([ok, rec(H, 2), rec(0, 3)], '1hr'), msgOf('invalid records[2].timeMs: must be unique'))
         assert.throws(() => agg([ok, { ...rec(5, 3), timeMs: '0' }], '1hr'), msgOf('invalid records[1].timeMs: must be unique'), '數字字串與數值同值')
@@ -485,7 +486,7 @@ describe('unit-metrics', function() {
 
     it('R11 downloadMetrics、saveMetrics、syncMetrics、readMetrics之引數: 一般參數、opt、資料口徑與寫入目標之opt無效即拒(非同步者reject), 不連網、不建夾', async function() {
         //W32: 一般參數(endpoint、symbol為組成網址之一段、timeStart、timeEnd)與V4、§11; 先於任何副作用
-        let wdd = WDwdataBinace()
+        let wdd = WDwdataBinance()
         let ep = 'http://127.0.0.1:9/m'
         let fdData = path.join(fdRoot, 'r11')
         let SEG = (k) => `invalid ${k}: must be a single file or folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
@@ -551,9 +552,9 @@ describe('unit-metrics', function() {
         assert.strictEqual(fs.existsSync(fdData), false, '不建夾')
     })
 
-    it('R12 WDwdataBinace()另掛metrics之五個函數', function() {
+    it('R12 WDwdataBinance()另掛metrics之五個函數', function() {
         //W30
-        let wdd = WDwdataBinace()
+        let wdd = WDwdataBinance()
         for (let k of ['downloadMetrics', 'saveMetrics', 'syncMetrics', 'readMetrics', 'aggregateMetrics']) {
             assert.strictEqual(typeof wdd[k], 'function', k)
         }

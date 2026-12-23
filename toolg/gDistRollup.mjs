@@ -7,7 +7,7 @@ let fdTar = './dist'
 
 
 rollupFiles({
-    fns: 'WDwdataBinace.mjs',
+    fns: 'WDwdataBinance.mjs',
     fdSrc,
     fdTar,
     // nameDistType: 'kebabCase',

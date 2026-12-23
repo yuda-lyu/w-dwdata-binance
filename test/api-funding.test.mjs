@@ -10,7 +10,7 @@ import syncFunding from '../src/syncFunding.mjs'
 import aggregateFunding from '../src/aggregateFunding.mjs'
 import saveData from '../src/saveData.mjs'
 import { install, setNow, uninstall } from './tools/fakeClock.mjs'
-import WDwdataBinace from '../src/WDwdataBinace.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 
 
 //規格: sgud/rule/rulebook.md W17(下載: 分頁、起訖、回應之形狀、重試與停止)、W18(頻率)、W19(落檔、續抓、完整性、不合格之月檔、寫檔失敗)、W20(readFunding、syncFunding)、W21(彙整之界線同K線)、W22(參數檢測)
@@ -237,7 +237,7 @@ describe('api-funding', function() {
         assert.deepStrictEqual(reqs.map((q, i) => (i === 0 ? 0 : q.at - reqs[i - 1].at)), [0, 3500, 3500, 3500])
         //台北: 同一區間(台北之時間字串), 一頁取完
         reqs = []
-        r = await WDwdataBinace().downloadFunding(ep(), 'TESTUSDT', '2020-01-02T08:00:00', '2020-01-09T16:00:00', { timeZone: 'Asia/Taipei' })
+        r = await WDwdataBinance().downloadFunding(ep(), 'TESTUSDT', '2020-01-02T08:00:00', '2020-01-09T16:00:00', { timeZone: 'Asia/Taipei' })
         assert.deepStrictEqual(r, recs(exp, 480))
         assert.deepStrictEqual(reqs.map((q) => [q.startTime, q.endTime, q.limit]), [[Date.parse('2020-01-02T00:00:00Z'), e, 1000]])
         //固定偏移字串之時區(+05:30)
@@ -1008,7 +1008,7 @@ describe('api-funding', function() {
             }
         }
         try {
-            let p = WDwdataBinace().syncFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData, dayStart: '2020-01-02', limit: '9', timeRequestGap: '0', timeSyncInterval: '600000', useShowLog: true })
+            let p = WDwdataBinance().syncFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData, dayStart: '2020-01-02', limit: '9', timeRequestGap: '0', timeSyncInterval: '600000', useShowLog: true })
             p.run()
             await fin
             p.stop()

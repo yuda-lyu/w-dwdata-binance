@@ -2,6 +2,23 @@
 
 本檔為執行工作時特有之累積經驗,留給後續之嘗試、執行與判斷,由agent自行編列、擴充與維護.過長時抽出舊者為`experience_<年月日>.md`,並於本檔註明何時抽出.
 
+## 更名、連結資料夾、寫檔失敗、日光節約主機、選項判讀(2026-12-22,bn1001,W36~W40)
+
+- **wsemi `addHour`、`addSecond`沒有時區選項**(wsemi 1.9.121:兩參數`(時間字串, 數量)`,牆鐘字串之線性加減).任務書原以為可指定`timeZone`;改用後分段終點與主機時區完全脫鉤,與舊版(tz-aware dayjs之`.add`)之差異只出現在目標時區有日光節約且分段跨切換日之組合.**舊版即使主機為台北,目標`America/New_York`之`1m`於切換日亦差1小時**(舊版依「目標時區」之dayjs物件計算,非只依主機),對拍表要含非日光節約主機.
+- **對拍之主機時區要以子行程`env.TZ`指定並在子行程斷言`getTimezoneOffset()`**(Git Bash之`TZ=America/New_York node`傳不到node);探測矩陣先小後大(首版240組過慢,縮到100組仍涵蓋NY、Lord_Howe、UTC、Taipei四主機×四目標).
+- **修前紅用「修前`src`鏡像+測試」跑**:修前`src`另加`WDwdataBinance.mjs`轉出舊檔(shim)才載得入其餘測試,R1本身之紅以「不加shim,整檔載入失敗」為證;鏡像之`test`複製時略過`_tmp`.測試內之`src`路徑以環境變數`DST_SRC_DIR`換根.
+- **合成路徑之測試要小心建出真資料夾**:凡把「長得像路徑之字串」當`fdData`傳入之測試,修前之`src`會真的在cwd建資料夾(例:`'SECRET-value-xyz'`、三個空白);修前紅之鏡像執行後要查repo根有無雜物(`git status`出現`could not open directory '   /'`即是三空白夾).測試改為不對`fdData`傳字串值作「值不回顯」之檢查.
+- **1day之合併段為48天**(`SEG_H['1day']=1152`小時):`dayStart`往前20天只會有1個合併檔;前提斷言寫`>= 1`並印資料夾內容,不要憑直覺寫`>= 2`.分段檔之資料夾含`<name>/<type>/<週期鍵>`三層(`fdOf`漏了`BTC`段而使SW2~SW6全錯).
+- **舊`isp0int`收`Infinity`、`'0x10'`(=16)、`'1e3'`與≥2^31之值**:`timeGrace: Infinity`使分段永遠被判未定稿而每輪重抓;改`iseint(…, { use: 'timer' })`後取預設.判讀表見規則帳本W40.
+- **舊版收空白`fdData`**(`'   '`):建出名為三空白之資料夾;新版拒絕(BN10).
+- **`fsWriteTextAtomic`之暫存名**為`<目標>.<pid>-<time36>-<rand>.tmp`,同夾;測試以`others(fd)`濾掉`_gaps.json`後須為空;`chkFsResult`之訊息固定、系統碼在`err.code`,不帶路徑.
+- **占用重試為同步阻塞**(BN7、BN9):wsemi之刪除、原子寫入遇EBUSY/EPERM/EACCES於同步迴圈內重試(預設約0.3秒),本套件為排程批次工具、可接受;測試以`fs`方法之暫時替換注入EBUSY,務必於`finally`還原.
+- **`getOptReader`之警告每行程每(tag, 鍵)只出一次**(僅`opt.debug === true`時):測試每鍵只能觀察一個無效值,須取「只有規格之範圍判定下才被拒」者(`unit-optionNotice`之`badOf`:下限n取n-1,布林鍵取`'abc'`),否則移除範圍設定之變異存活(`isenum(x, undefined)`與`isenum(x, {})`同為收下-1、2147483648).下游另有同範圍之二次檢查時(`saveData`之`timeGrace`、`timeBudget`再經`checkDataComplete`、預算判定),行為層看不出上游缺了範圍,只有警告文字分得出.
+- **乾跑(`useDryRun`)之`saveNative`仍會建基底資料夾**(既有行為,測試G4釘住);合併資料夾只在非乾跑時建.
+- **同步無窮迴圈之變異(分段迴圈之起訖被改成`undefined`)殺不了**:mocha之逾時要事件迴圈才會觸發.以子行程(`spawnSync`,20秒逾時,`windowsHide`)跑乾跑呼叫(`test/tools/saveChild.mjs`),懸置即以逾時現形.
+- **主機預設語系**(如`ar-EG`)使`Intl.DateTimeFormat`之`longOffset`輸出非拉丁數字;`getOffsets`須固定`'en-US'`.測試無法改行程語系,改以包裝`Intl.DateTimeFormat`斷言傳入之語系引數.`Africa/Monrovia`於1970年代為非整分偏移,`dayStart`早於1972時`readTimeZone`須拒,2020起則回`[0]`.
+- **mutcheck之作法**:每個存活者要跑完整測試清單(精簡清單約20秒,完整清單25~48秒),每個被殺者約3~10秒;存活多時總時長由存活數決定,故先補測再跑下一組.`--rerun`依檔、行、欄、運算子與變異文字比對,原碼改動後該變異即「對不上」;輸出夾須為空或不存在.`TaskStop`只終止外層腳本,其子行程(`quiet-run`、`mutcheck`)與所持之鎖續存,須依PID`taskkill`後以`mutcheck --restore <輸出夾>`還原並以`cmp`對照備份原檔.判定變異等價用純邏輯腳本對百萬級語料比對原式與變異式(`isExistTime`之`/Z$/`守衛與日預設值),有差異即得補案之首例(月預設1→2對`'2024-/30'`).
+
 ## 公開入口時間下限1970-01-01(2026-12-04,第846項,W35)
 
 - **`dayjs.tz(字串, 時區)`每次解析會讀取現在時刻**(外掛以現在之偏移當解析起點):在成功路徑多呼叫一次(例如只為檢查而換算),前進式假時鐘下之分段檔修改時間偏幾毫秒,K線對拍出現54處`tree`差異(固定時鐘看不出).不可能為負之值(`dayStart`自1970-01-02起)直接放行不換算,對拍回到0.

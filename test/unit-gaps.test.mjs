@@ -494,20 +494,23 @@ describe('unit-gaps', function() {
             fs.writeFileSync = wf
             fs.renameSync = rn
         }
-        assert.deepStrictEqual(writes, [`_gaps.json.${process.pid}.tmp`])
-        assert.deepStrictEqual(renames, [[`_gaps.json.${process.pid}.tmp`, '_gaps.json']])
+        //暫存名由 wsemi fsWriteTextAtomic 取「目標.行程pid-時間戳base36-隨機碼.tmp」(BN7: 不再自寫暫存與改名)
+        let reTmp = new RegExp(`^_gaps\\.json\\.${process.pid}-[0-9a-z]+-[0-9a-z]+\\.tmp$`)
+        assert.strictEqual(writes.length, 1)
+        assert.ok(reTmp.test(writes[0]), writes[0])
+        assert.deepStrictEqual(renames, [[writes[0], '_gaps.json']])
         assert.ok(!/\.csv$/.test(writes[0]) && !/^\d{14}/.test(writes[0]))
         assert.deepStrictEqual(fs.readdirSync(fd), ['_gaps.json'])
-        //改名失敗: 暫存檔被清除, 原紀錄檔不動, 錯誤外拋
+        //改名失敗: 暫存檔被清除, 原紀錄檔不動, 以固定訊息外拋(不帶路徑與原錯誤之文字)
         let before = fs.readFileSync(fp, 'utf8')
         let gs = openGapStore(fd, { interval: '4hr', timeZone: 'UTC' })
         gs.barsOf('20260125000000').get(Date.parse('2026-01-25T08:00:00Z')).validCount = 2
         gs.touch('20260125000000')
         fs.renameSync = () => {
-            throw new Error('rename failed')
+            throw new Error('rename failed SECRET-PATH')
         }
         try {
-            assert.throws(() => gs.save(), (err) => err.message === 'rename failed')
+            assert.throws(() => gs.save(), (err) => err.message === 'failed to write the gap record file')
         }
         finally {
             fs.renameSync = rn

@@ -314,9 +314,9 @@ let toMetricsRecord = (r, timeZone, time) => {
  * @returns {Promise} 回傳Promise，resolve回傳各筆之陣列(依時刻遞增；區間內無資料時為空陣列)，各筆為 { time, timeMs, sumOpenInterest, sumOpenInterestValue, countToptraderLongShortRatio, sumToptraderLongShortRatio, countLongShortRatio, sumTakerLongShortVolRatio }(見toMetricsRecord)；任一日重試後仍失敗時為undefined(不回傳不完整之結果)；endpoint、symbol、timeStart、timeEnd、opt、opt.timeZone無效時於任何連網前reject，訊息依'invalid <名稱>: must <規則>'且不帶輸入值
  * @example
  *
- * import WDwdataBinace from './src/WDwdataBinace.mjs'
+ * import WDwdataBinance from './src/WDwdataBinance.mjs'
  *
- * let wdd = WDwdataBinace()
+ * let wdd = WDwdataBinance()
  * let rs = await wdd.downloadMetrics('https://data.binance.vision/data/futures/um/daily/metrics', 'BTCUSDT', '2024-01-01T00:00:00', '2024-01-01T23:59:59', { timeZone: 'UTC' })
  * console.log(rs.length, rs[0])
  * // => 288 { time: '2024-01-01T00:00:00', timeMs: 1704067200000, sumOpenInterest: 74006.266, sumOpenInterestValue: 3131493738.8974, countToptraderLongShortRatio: 1.3682031, sumToptraderLongShortRatio: 1.253668, countLongShortRatio: 1.50710938, sumTakerLongShortVolRatio: 1.31174499 }
