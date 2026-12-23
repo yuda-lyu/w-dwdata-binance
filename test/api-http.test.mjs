@@ -315,14 +315,25 @@ describe('api-http', function() {
 
     it('H9 代理為行程層級: NODE_USE_ENV_PROXY=1或--use-env-proxy時經HTTP_PROXY之代理(NO_PROXY之主機除外), 未啟用時直連', async function() {
         //W25: 代理由執行環境之內建fetch處理; 子行程之環境先清除各代理變數
+        //經代理之形式依Node版本而異(對http端點, 24為CONNECT建立通道, 26為以完整網址轉送), 皆屬經代理; 故代理兩者皆支援, 斷言只記請求經代理送往哪個主機, 不釘形式
         let proxied = []
         let proxy = http.createServer((req, res) => {
-            proxied.push(`${req.method} ${req.url}`)
-            res.writeHead(502)
-            res.end()
+            let u = URL.canParse(req.url) ? new URL(req.url) : null
+            proxied.push(u ? u.host : `${req.method} ${req.url}`)
+            if (!u) {
+                res.writeHead(502)
+                res.end()
+                return
+            }
+            let up = http.request({ host: u.hostname, port: u.port, method: req.method, path: u.pathname + u.search, headers: { ...req.headers, host: u.host } }, (r) => {
+                res.writeHead(r.statusCode, r.headers)
+                r.pipe(res)
+            })
+            up.on('error', () => res.destroy())
+            req.pipe(up)
         })
         proxy.on('connect', (req, client, head) => {
-            proxied.push(`CONNECT ${req.url}`)
+            proxied.push(req.url)
             let [host, port] = req.url.split(':')
             let up = net.connect(Number(port), host, () => {
                 client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
@@ -357,8 +368,8 @@ describe('api-http', function() {
         })
         try {
             let cases = [
-                ['NODE_USE_ENV_PROXY=1', { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: P }, [], [`CONNECT 127.0.0.1:${pA}`]],
-                ['--use-env-proxy', { HTTP_PROXY: P }, ['--use-env-proxy'], [`CONNECT 127.0.0.1:${pA}`]],
+                ['NODE_USE_ENV_PROXY=1', { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: P }, [], [`127.0.0.1:${pA}`]],
+                ['--use-env-proxy', { HTTP_PROXY: P }, ['--use-env-proxy'], [`127.0.0.1:${pA}`]],
                 ['NO_PROXY', { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: P, NO_PROXY: '127.0.0.1' }, [], []],
                 ['未啟用', { HTTP_PROXY: P, HTTPS_PROXY: P }, [], []],
             ]
