@@ -1,8 +1,5 @@
 import fs from 'fs'
 import path from 'path'
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import split from 'lodash-es/split.js'
@@ -16,10 +13,7 @@ import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { getIntervals, ANCHOR_SEC } from './intervals.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { checkPathRoot, checkPathName } from './checkPaths.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time, time2ms } from './timeZone.mjs'
 
 
 let mod = (x, m) => ((x % m) + m) % m
@@ -85,7 +79,7 @@ let gridOpens = (startMs, endMs, interval) => {
 }
 
 
-//GAP_FILE, 紀錄檔之檔名: 每個資料夾一個, 與分段CSV同夾(分段只讀'.csv', 此檔與其暫存檔'_gaps.json.<pid>.tmp'皆不會被當成分段)
+//GAP_FILE, 紀錄檔之檔名: 每個資料夾一個, 與分段CSV同夾(分段只讀'.csv', 此檔與其暫存檔'_gaps.json.<pid>-<時間>-<隨機>.tmp'皆不會被當成分段)
 let GAP_FILE = '_gaps.json'
 
 //fpGapsOf, 資料夾之紀錄檔路徑
@@ -112,7 +106,7 @@ let LIMIT_BYTES = 64 * 1024 * 1024
 //MIN_RANGE_BYTES, 一個合法範圍之最少位元組數(各欄位名稱與值), 讀入前以大括號之數量先擋下以大量空物件灌滿之巨檔(JSON.parse前即不合格, 免得建出數千萬個物件耗盡記憶體)
 let MIN_RANGE_BYTES = 150
 
-//DST_SLACK, 分段之請求起訖(自分段起點起, 名目長度為每段時數)之容許餘裕(毫秒): 有日光節約之時區之直接下載, 分段起訖為線性之牆鐘字串, 跨日光節約回撥之分段實際比名目長1小時(跨春進者短1小時), 故上界給2小時餘裕(偏移之變動不超過此值)
+//DST_SLACK, 分段之請求起訖(自分段起點起, 名目長度為每段時數)之容許餘裕(毫秒): 有日光節約之時區之直接下載, 分段之界線為線性之牆鐘字串, 跨日光節約回撥之分段實際比名目長1小時(跨春進者短1小時), 故上界給2小時餘裕(偏移之變動不超過此值)
 let DST_SLACK = 2 * 3600 * 1000
 
 //STATES, LAST_KINDS, 狀態與最近一次有效觀察之種類
@@ -158,7 +152,7 @@ let checkRange = (rg) => {
 
 
 //parseTag, 分段tag(YYYYMMDDHHmmss)轉為該時區之毫秒
-let parseTag = (tag, timeZone) => ot.tz(`${tag.slice(0, 4)}-${tag.slice(4, 6)}-${tag.slice(6, 8)}T${tag.slice(8, 10)}:${tag.slice(10, 12)}:${tag.slice(12, 14)}`, timeZone).valueOf()
+let parseTag = (tag, timeZone) => time2ms(`${tag.slice(0, 4)}-${tag.slice(4, 6)}-${tag.slice(6, 8)}T${tag.slice(8, 10)}:${tag.slice(10, 12)}:${tag.slice(12, 14)}`, timeZone)
 
 
 /**
@@ -223,7 +217,7 @@ let parseGapFile = (fp, expect = null) => {
             if (!Number.isFinite(s0)) {
                 return null
             }
-            let o0 = ot.tz(rg.from, j.timeZone).valueOf()
+            let o0 = time2ms(rg.from, j.timeZone)
             if (!Number.isFinite(o0)) {
                 return null
             }
@@ -233,7 +227,7 @@ let parseGapFile = (fp, expect = null) => {
                 return null
             }
             //to與from、n一致(n為1而to與from為同一字串者不必再解析)
-            if (!(n === 1 && rg.to === rg.from) && ot.tz(rg.to, j.timeZone).valueOf() !== o1) {
+            if (!(n === 1 && rg.to === rg.from) && time2ms(rg.to, j.timeZone) !== o1) {
                 return null
             }
             iv.push([o0, o1])
@@ -311,7 +305,7 @@ let openGapStore = (fd, meta) => {
 
     let fmt = (ms) => {
         if (!memo.has(ms)) {
-            memo.set(ms, ot.tz(ms, timeZone).format('YYYY-MM-DDTHH:mm:ss'))
+            memo.set(ms, ms2time(ms, timeZone))
         }
         return memo.get(ms)
     }
@@ -571,17 +565,22 @@ let applyAttempt = (bars, a, go) => {
 }
 
 
-//readCsvOpens, 分段檔各列之開盤毫秒(不存在時為空)
+//readCsvOpens, 分段檔各列之開盤毫秒(不存在時為空); 各列依時序存放, 秋季重複之時段內之列不晚於前一列者即為第二次出現, 取較晚者
 let readCsvOpens = (fp, timeZone) => {
     let s = new Set()
+    let prev = -Infinity
     if (!fsIsFile(fp)) {
         return s
     }
     for (let line of sep(fs.readFileSync(fp, 'utf8'), '\n')) {
         let t = trim(get(split(line, ','), 0, ''))
-        let ms = ot.tz(t, timeZone).valueOf()
+        let ms = time2ms(t, timeZone)
         if (Number.isFinite(ms)) {
+            if (ms <= prev) {
+                ms = time2ms(t, timeZone, 'later')
+            }
             s.add(ms)
+            prev = ms
         }
     }
     return s

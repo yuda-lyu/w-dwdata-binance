@@ -179,13 +179,15 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 - 合併之規則：開 = 首根之開、高 = 最高、低 = 最低、收 = 末根之收；量、成交額、筆數、主動買入之量與額 = 十進位精確加總；開始時間 = 首根之開始時間、結束時間 = 末根之結束時間。基底不齊、未收棒加寬限(`opt.timeGrace`)或擷取於收棒前之目標根不輸出，列於回傳之 `aggregate.missing`。
 - **不同基底之結果可能不同**：交易所於少數維護日各週期之資料不一致(實測溢價指數由 `8hr` 與由 `4hr` 合併之台北日線，2020 ~ 2026 年約 10 日不等，多為筆數欄；價格無此現象)。需與既有資料可比、或要長期穩定者，請明給 `aggregateFrom`(基底週期鍵)。
 - **價格與溢價指數須同基底同界線**：請以相同之 `aggregateFrom`(或同一個基底週期鍵)與 `timeZone`、`dayStart` 呼叫，並比對兩者回傳之 `aggregate.key`(或 `getIntervalPlan(...).key`)是否相同。
-- 須合併時 `timeZone` 須為固定偏移(每根等長，不提供 23 或 25 小時之日)：有日光節約時間、或於 `dayStart` 至現在後 1 年內改過偏移之時區拋 `invalid opt.timeZone: must be a fixed-offset time zone without daylight saving time, ...`，請改給固定偏移(如 `'Etc/GMT+5'`、`'Etc/GMT-8'`；執行環境之 Intl 支援偏移字串時亦可 `'-05:00'`、`'+08:00'`)。`'auto'` 而原生格線於各偏移下皆對齊者(例：有日光節約之時區之 `3m`、`1hr`)為直接下載，不要求固定偏移，但於日光節約回撥之一小時內，時間標示會重複(與既有之直接下載相同)。偏移須為 0 或絕對值至少 30 分(`invalid opt.timeZone: must be zero or a UTC offset of at least 30 minutes`)；時區須為執行環境可辨識之 IANA 時區名(`invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. 'Etc/GMT-8'`)。
+- 須合併時 `timeZone` 須為固定偏移(每根等長，不提供 23 或 25 小時之日)：有日光節約時間、或於 `dayStart` 至現在後 1 年內改過偏移之時區拋 `invalid opt.timeZone: must be a fixed-offset time zone without daylight saving time, ...`，請改給固定偏移(如 `'Etc/GMT+5'`、`'Etc/GMT-8'`；執行環境之 Intl 支援偏移字串時亦可 `'-05:00'`、`'+08:00'`)。`'auto'` 而原生格線於各偏移下皆對齊者(例：有日光節約之時區之 `3m`、`1hr`)為直接下載，不要求固定偏移，但於日光節約回撥之一小時內，時間標示會重複。偏移須為 0 或絕對值至少 30 分(`invalid opt.timeZone: must be zero or a UTC offset of at least 30 minutes`)；時區須為執行環境可辨識之 IANA 時區名(`invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. 'Etc/GMT-8'`)。
+- 時間標示、檔名與請求之起訖只依 `timeZone`，與執行主機之時區(含其日光節約時間)無關。例外：`downloadData` 之 `timeStart`、`timeEnd` 以英文月名等須由執行環境之 `Date` 解析、又未帶時區之寫法(如 `'Nov 14 2023'`)給定時，依主機時區解讀；請用 `YYYY-MM-DDTHH:mm:ss`。
+- `timeZone` 有日光節約時間者，秋季重複之一小時內之時間字串(`timeStart`、`timeEnd`、`dayStart` 之 00:00、分段之起點)恆取較早者，與執行之季節無關。直接下載之各分段為「本段起點至下一段起點」，故切換日之資料不缺、不重複：秋季之分段多出該小時之根(兩次出現之時間標示相同，依時序排列)，春季整段落在跳過之時段者沒有內容而不請求。該小時第二次出現之根缺漏時不列於 `gaps`(`gaps` 以時間字串記各根，無法與第一次出現分辨)，該段每次執行皆重抓；兩次出現須分辨者請改用 `'UTC'` 或固定偏移之時區。
 
 ## Retry, pending data and missing bars
 
 抓與用分開：本套件只負責抓、重試與標註「交易所沒有這根」；遇缺數據時怎麼用(略過、不下單等)由使用端決定。
 
-- **重試**：每段之請求失敗時重試 `opt.retryTimes`(預設 3)次，第 i 次前等 `opt.timeRetry × 3^(i−1)` 毫秒(預設 1、3、9 秒，每次不超過 `opt.timeRetryMax`，預設 60 秒)；單一請求逾時 `opt.timeRequest`(預設 30 秒，原無逾時而可永久卡住)。重試之情形：連線錯誤、逾時、HTTP 5xx、429(有 `Retry-After`(秒數或 HTTP 日期)且不超過 `timeRetryMax` 時依之)、403、HTTP 2xx 而回應非陣列；400 與其餘 4xx 不重試。請求成功時不多送請求、不多等待。公開之 `downloadData` 亦重試(回傳值之型別不變)。
+- **重試**：每段之請求失敗時重試 `opt.retryTimes`(預設 3)次，第 i 次前等 `opt.timeRetry × 3^(i−1)` 毫秒(預設 1、3、9 秒，每次不超過 `opt.timeRetryMax`，預設 60 秒)；單一請求逾時 `opt.timeRequest`(預設 30 秒，原無逾時而可永久卡住)。重試之情形：連線錯誤、逾時、HTTP 5xx、429(有 `Retry-After` 且不超過 `timeRetryMax` 時依之：收非負整數秒，或 HTTP 日期之三種標準寫法 `Sun, 06 Nov 1994 08:49:37 GMT`、`Sunday, 06-Nov-94 08:49:37 GMT`、`Sun Nov  6 08:49:37 1994`；有多個值時只看第一個；不合格式或日期不存在者視為未給)、403、HTTP 2xx 而回應非陣列；400 與其餘 4xx 不重試。請求成功時不多送請求、不多等待。公開之 `downloadData` 亦重試(回傳值之型別不變)。
 - **停止本次執行之後續請求**(續送會延長封鎖或白等)：418(IP 封鎖)；429 之 `Retry-After` 超過上限或用盡重試；403(防火牆封鎖)用盡重試；連續 `opt.netFailTimes`(預設 3，0 為不停止)段皆為連線層失敗(連線錯誤、逾時)。未送之段列入 `failed`(`attempts: 0`)。
 - **每次嘗試之分類**(以根為單位)：應有之根 = 分段請求起訖內之 UTC 原生格點且已收棒加寬限者(名目收棒 + `timeGrace` ≤ 該次請求前之時刻)。
 
@@ -197,7 +199,7 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 | 同上而本次沒有任何 2xx 陣列回應(例：只下載單一分段而該段回錯誤、端點路徑有誤而一律 404)；連線錯誤、逾時；400(參數錯誤)、403、418、429；2xx 而回應非陣列；3xx 等其餘非 2xx(如代理之轉址頁面) | 不算觀察(只累計既有紀錄之 `uncounted`) |
 
 - **標註缺根**：有效觀察(每次執行每根至多 1 次)累計 ≥ `opt.noDataTimes`(預設 3)且首次與最近一次相隔 ≥ `opt.timeNoData`(預設 604800000 毫秒 = 7 天)時，於該次有效觀察標註為 `nodata`，之後該段若只缺已標註之根即為完整而不再請求；未達者為 `pending`(暫無數據)，其分段每次執行都重抓(`items[].reason` 為 `'pending'`)。不算觀察之嘗試不改有效觀察之次數與時刻，故斷線期間不會被標註。標註後不定期重新確認。「相隔」依主機之時鐘：主機時鐘向前跳會提早標註。
-- **紀錄檔**：每個資料夾一個 `_gaps.json`，與分段 CSV 同夾(分段只讀 `.csv`，紀錄檔與其暫存檔 `_gaps.json.<pid>.tmp` 不會被當成分段)；只在該資料夾有 `pending` 或 `nodata` 之根時存在，沒有時不存在(沒有缺根時不新增任何檔)，合併時只放在基底資料夾。每次執行讀一次、有變動才以「寫暫存檔再改名」覆寫；各範圍帶所屬分段 `tag`，同一分段內連續且紀錄相同之根合併為一個範圍(跨分段不合併)，檔內每個範圍一列。讀取時逐範圍檢查(檔頭之 `v`、`interval`、`timeZone`；`tag` 為 14 位數字；狀態、次數、時刻；`from` 於原生格線上且於該 `tag` 之分段請求起訖內；`n` 與 `to` 一致；全檔各範圍不重疊；有日光節約之時區之直接下載，跨回撥之分段實際比名目長 1 小時，故容許 2 小時餘裕)，檔案超過 64 MiB 或大括號之數量遠多於合法範圍之可能數量(以空物件灌滿)者亦同；不合格者整檔視為無紀錄(不拋錯、不提早標註，重新累計，下次寫入時以正確內容覆蓋，無紀錄則刪除)。檔頭之 `interval` 或 `timeZone` 與本次呼叫不符者亦視為無紀錄(直接下載者變更 `timeZone` 時請改用新的 `fdData`，同分段檔之限制)。上限之理由：最壞情形為最小週期(`1m`，每段 1 小時)自 2017 年至今約 8 萬個分段皆為上市前，每段一個範圍(約 330 位元組)約 27 MB，上限取其 2 倍餘。
+- **紀錄檔**：每個資料夾一個 `_gaps.json`，與分段 CSV 同夾(分段只讀 `.csv`，紀錄檔與其暫存檔 `_gaps.json.<pid>-<時間>-<隨機>.tmp` 不會被當成分段)；只在該資料夾有 `pending` 或 `nodata` 之根時存在，沒有時不存在(沒有缺根時不新增任何檔)，合併時只放在基底資料夾。每次執行讀一次、有變動才以「寫暫存檔再改名」覆寫；各範圍帶所屬分段 `tag`，同一分段內連續且紀錄相同之根合併為一個範圍(跨分段不合併)，檔內每個範圍一列。讀取時逐範圍檢查(檔頭之 `v`、`interval`、`timeZone`；`tag` 為 14 位數字；狀態、次數、時刻；`from` 於原生格線上且於該 `tag` 之分段請求起訖內；`n` 與 `to` 一致；全檔各範圍不重疊；有日光節約之時區之直接下載，跨回撥之分段實際比名目長 1 小時，故容許 2 小時餘裕)，檔案超過 64 MiB 或大括號之數量遠多於合法範圍之可能數量(以空物件灌滿)者亦同；不合格者整檔視為無紀錄(不拋錯、不提早標註，重新累計，下次寫入時以正確內容覆蓋，無紀錄則刪除)。檔頭之 `interval` 或 `timeZone` 與本次呼叫不符者亦視為無紀錄(直接下載者變更 `timeZone` 時請改用新的 `fdData`，同分段檔之限制)。上限之理由：最壞情形為最小週期(`1m`，每段 1 小時)自 2017 年至今約 8 萬個分段皆為上市前，每段一個範圍(約 330 位元組)約 27 MB，上限取其 2 倍餘。
 - **手動重置**：刪除紀錄檔，或對 `saveData` 給 `opt.useResetGaps: true`(本次先刪除期間內各分段之範圍並寫入，期間外之分段之範圍不動；乾跑不刪；`syncData` 不透傳)。`useResetGaps` 只有 `true` 為啟用，其餘值視為未給(不拋)。
 - **回傳**(只在非空時出現；請求皆成功且無缺根時回傳與既有相同)：`failed: [{ tag, ts, te, kind, httpStatus, code, attempts, counted }]` 為本次請求失敗之分段(`counted` 為是否為有效觀察，`false` 即「本次未問到」)；`gaps: [{ tag, from, to, n, state, validCount, firstValid, lastValid, lastKind, lastHttpStatus, lastCode, uncounted, lastUncountedKind, markedAt }]` 為期間內(`dayStart` 至現在之各段)全部 `pending` 與 `nodata` 之根(取自該資料夾之紀錄檔)。不呼叫 `saveData` 而讀取：`readGaps(fdData, name, type, folder)`(不限期間；亦掛於 `WDwdataBinance()`；合併者之基底之 `folder` 為 `getIntervalPlan(...).baseKey`)。
 
@@ -304,6 +306,21 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
     - **Garbage rows**: a response row that is not a full row (for example `[[]]`) is treated as an invalid response (retried, nothing written) instead of writing a row of empty columns.
     - **Repeated `run()`** of `syncData`, `syncFunding`, `syncMetrics`: a second call while running is ignored (it used to start a second timer that `stop()` could not stop).
     - Inventory of your calls: `dayStart`, `timeStart`, `timeEnd` pass real calendar dates; `fdData` is a non-blank folder that can be created; code that matched an error message text of the rejections above (`invalid opt.dataNum`, `invalid records[<i>].timeMs`) uses the new text.
+- **時間換算與執行主機脫鉤，`Retry-After`、端點與錯誤訊息收嚴**(晚於 1.0.107；主機與 `timeZone` 於資料期間內皆沒有日光節約時間或基準偏移之變動、輸入皆為合法值且沒有失敗時，請求、檔案、console 輸出與回傳皆不變)：
+    - **時間之換算只依 `timeZone`**：原經執行主機之本地時間中轉，主機有日光節約時間者，其切換時段之時間標示、分段檔名、月檔之界線與請求起訖可能差 1 小時。例：主機為 `America/New_York`、`timeZone` 為 `Asia/Taipei` 時，`2023-03-11T18:00:00Z` 標為 `03:00:00`(應為 `02:00:00`)；`1m` 於 2023-03-12 之 `02:00` 至 `14:00` 各段之檔名晚 1 小時，`14:00` 與 `15:00` 兩段寫到同一個檔(`20230312150000.csv`)，2023-11-05 之 `02:00` 至 `13:00` 各段之檔名早 1 小時，`01:00` 與 `02:00` 兩段寫到同一個檔(`20231105010000.csv`)；主機為 `Europe/London` 時，`2023-03-26T02:00:00`(`Asia/Taipei`)解為晚 1 小時。現各主機之結果相同。曾以這類主機下載者之處置：
+        - K 線：刪除其切換日前後之分段檔後重跑(合併者為基底與合併之兩個資料夾)。
+        - 資金費率與 metrics：刪除切換日所在月份起之全部月檔後重跑，或刪除整個 `fundingRate`、`metrics` 資料夾重抓。只刪中間之月檔不會補回(`saveFunding`、`saveMetrics` 自剩餘之末筆往後續抓)。未刪除者不會報錯：讀取時只核對各月檔首末兩列之時間字串，中間各列之 `time` 有誤仍照回，續抓亦不修正(`timeMs` 皆正確)。
+    - **秋季重複之一小時恆取較早者**(`timeZone` 有日光節約時間者)：該小時內之時間字串原以該時區於執行當下之偏移解讀，該偏移不小於第一次出現之偏移者取較早者，否則取較晚者(多數有日光節約時間之時區即夏季取較早、冬季取較晚)，同一呼叫於夏季與冬季執行之結果因此可能差 1 小時。現恆取較早者；例：`America/New_York` 之 `2023-11-05T01:30:00` 恆為 `2023-11-05T05:30:00Z`。`Asia/Taipei`(1980 年以後)與固定偏移之時區不受影響。
+    - **直接下載於日光節約切換日之分段不缺、不重複**(`timeZone` 有日光節約時間者)：分段終點原由時間字串換算，切換處因此可能缺一小時(例：`America/New_York` 之 `1m` 於秋季只取得重複之一小時之其中一次)、與下一段重複一小時(例：`Europe/Berlin` 之 `3m` 於春季)，或因筆數不符而每次重抓。現各段為「本段起點至下一段起點」，應有筆數依實際長度計。既有之分段檔筆數與新算法不符者，於下次執行時自動重抓；`America/New_York` 之 `1m` 等整段為重複之一小時者亦然。`Asia/Taipei` 與固定偏移之時區不受影響。
+    - **`Retry-After` 依標準文法判讀**：非負整數秒與 HTTP 日期之三種標準寫法以外者(例：`-5`、`1.5`、`abc 5`、`2026-12-24T00:00:07Z`、日期不存在之 `Fri, 30 Feb 2031 00:00:00 GMT`)視為未給，依 `timeRetry` 退避。原以寬鬆之日期解析，`-5` 等被當成過去之日期而立即重試，不存在之日期被進位至他日而停止本次執行；未標示時區之 `Sun Nov  6 08:49:37 1994` 寫法原依主機時區解讀，現依標準為 UTC。
+    - **資金費率與 metrics 函數之 `endpoint` 須為完整之網址**(`downloadFunding`、`saveFunding`、`syncFunding`、`downloadMetrics`、`saveMetrics`、`syncMetrics`)：`'http:host/path'`、`'http:///host/path'`、前後或中間含空白、Tab、換行者，於任何請求、建夾前拒絕 `invalid endpoint: must be an http or https URL`(訊息不變)；原經網址解析器自行改寫後送出。K 線函數之 `endpoint` 不變。
+    - **錯誤訊息不再印出整個錯誤物件**：下列訊息改為固定前綴加錯誤之類別與代碼，不含原始訊息、堆疊與本機路徑。以 console 文字判讀錯誤者請依下列格式調整。
+        - `syncData`、`syncFunding`、`syncMetrics` 某一輪失敗：`can not sync k-data for symbol[BTCUSDT] (Error ENOTDIR)`(`funding-data`、`metrics-data` 同)。
+        - `downloadData` 之回應無法解析：`can not get k-data for symbol[BTCUSDT] (Error)`。
+        - 分段檔、缺根紀錄檔與月檔寫入失敗：`can not save file BTC/price/1hr/20260801000000.csv (Error EBUSY)`、`can not save file BTC/price/1hr/_gaps.json (Error EBUSY)`、`can not save file BTC/funding/fundingRate/20260801000000.csv (Error EBUSY)`；月檔刪除失敗：`can not remove file ...`(同格式)。檔案以 `<name>/<type>/<資料夾>/<檔名>` 表示，不含 `fdData`；分段檔者原為 `can not save file for <name> <type> [<起>] -> [<訖>] ...`。
+    - 只影響交易所與本套件不會產生之內容：`downloadData` 之回應以數字字串給時間戳者依其數值換算(原解為錯誤之年份)；月檔名之年份為 0000~0099 者依其字面年份檢查各列(原當成 1900~1999)。
+    - `downloadData` 之 `timeStart`、`timeEnd` 年份超出 9999 者拒絕 `invalid timeStart`、`invalid timeEnd`(原照算送出)：例 `'+012023-11-14T00:00:00Z'`；帶時區偏移之寫法以換算為 UTC 後之年份計，例 `'9999-12-31T23:59:59-05:00'`。
+    - `timeZone` 有日光節約時間或改過基準偏移者，切換處附近少數時間字串原解為差 1 小時，現為正確之時刻。例：`America/Godthab`(同 `America/Nuuk`)2017 ~ 2023 年春季切換日之 23:00 ~ 23:59、`America/Ojinaga` 2017 ~ 2022 年春季切換日之 03:00 ~ 03:59(兩者為夏季執行時)，`America/Scoresbysund` 2017 ~ 2023 年秋季切換前一日之 23:00 ~ 23:59(冬季執行時)。
 
 ## Funding rate history
 
@@ -363,7 +380,7 @@ test()
 
 | 引數 | 須為 |
 |---|---|
-| `endpoint` | `http` 或 `https` 網址 |
+| `endpoint` | 完整之 `http://` 或 `https://` 網址(不含空白與控制字元，不代為去除) |
 | `symbol` | 非空字串 |
 | `timeStart`、`timeEnd` | `YYYY-MM-DDTHH:mm:ss`、存在之日期與時刻，依 `opt.timeZone` 解讀，不早於 `1970-01-01T00:00:00Z`。`timeEnd` 含至該秒之 `.999`，且不得早於 `timeStart` |
 | `name`、`type` | 單一資料夾名(儲存路徑之一段；規則與 K 線函數相同，見〈[Breaking changes](#breaking-changes)〉) |
@@ -484,7 +501,7 @@ test()
 
 | 引數 | 須為 |
 |---|---|
-| `endpoint` | `http` 或 `https` 網址：日檔所在之資料夾(其下為 `<symbol>/<symbol>-metrics-<YYYY-MM-DD>.zip`；路徑末尾之 `/` 可有可無；查詢字串照送，`#` 以後不送) |
+| `endpoint` | 完整之 `http://` 或 `https://` 網址(不含空白與控制字元，不代為去除)：日檔所在之資料夾(其下為 `<symbol>/<symbol>-metrics-<YYYY-MM-DD>.zip`；路徑末尾之 `/` 可有可無；查詢字串照送，`#` 以後不送) |
 | `symbol` | 單一資料夾名(組成網址之一段；規則同 `name`；以 `encodeURIComponent` 編碼)；大小寫須同交易所(資料檔之路徑分大小寫) |
 | `timeStart`、`timeEnd` | 同資金費率 |
 | `name`、`type` | 單一資料夾名(同資金費率) |

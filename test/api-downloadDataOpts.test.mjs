@@ -1,10 +1,11 @@
 import assert from 'assert'
 import http from 'http'
+import { format } from 'util'
 import timers from '../src/timers.mjs'
 import downloadData from '../src/downloadData.mjs'
 
 
-//規格: sgud/rule/rulebook.md W40(選項之判讀: 決定資料口徑之鍵給了而無效即拒, 其餘給了而無效取預設並於debug警告)
+//規格: sgud/rule/rulebook.md W40(選項之判讀: 決定資料口徑之鍵給了而無效即拒, 其餘給了而無效取預設並於debug警告)、W38(時間之年份上限)
 //本檔釘住 downloadData 入口之選項: timeZone(資料口徑, 嚴格)、useConvertToCsv、useShowLog(一般鍵)之訊息、警告與生效; 全程只連本機假交易所
 
 let reqs = [] //收到請求之路徑
@@ -18,16 +19,16 @@ let ep = () => `http://127.0.0.1:${port}/api/v3/klines`
 let row = [1700000000000, '1.5', '2.5', '0.5', '1.25', '3', 1700000000000 + 14399999, '4', 5, '6', '7', '0']
 
 //call, 呼叫downloadData並收集console.log之輸出
-let call = async (opt) => {
+let call = async (opt, timeStart = '2023-11-14T00:00:00', timeEnd = '2023-11-15T00:00:00') => {
     let logs = []
     let logReal = console.log
     console.log = (...args) => {
-        logs.push(args.join(' '))
+        logs.push(format(...args)) //同console.log實際印出者(Error含堆疊)
     }
     let r
     let err = null
     try {
-        r = await downloadData(ep(), 'TESTUSDT', '2023-11-14T00:00:00', '2023-11-15T00:00:00', '4h', opt)
+        r = await downloadData(ep(), 'TESTUSDT', timeStart, timeEnd, '4h', opt)
     }
     catch (e) {
         err = e
@@ -134,7 +135,7 @@ describe('api-downloadDataOpts', function() {
         assert.deepStrictEqual(arr.r, [['2023-11-14T22:13:20', '1.5', '2.5', '0.5', '1.25', '3', '2023-11-15T02:13:19', '4', 5, '6', '7']])
     })
 
-    it('DD5 回應各列之開盤與收盤時間須為0起之毫秒時間戳(整數): 0合法, 負數、過大、小數、非數字、空列即視為無數據(固定錯誤訊息, 不寫出)', async function() {
+    it('DD5 回應各列之開盤與收盤時間須為0起之毫秒時間戳(整數): 0合法, 負數、過大、小數、非數字、空列即視為無數據(固定訊息, 不寫出); 時間戳為十進位數字字串者依其數值', async function() {
         //W13/W14: 各列須帶開盤與收盤時間(毫秒時間戳), 否則該回應視為無數據(避免空列被轉成現在時刻而寫出無資料之列)
         let mk = (open, close) => [open, '1.5', '2.5', '0.5', '1.25', '3', close, '4', 5, '6', '7', '0']
         //界線: 開盤為0、收盤為0皆合法(0即1970-01-01T00:00:00Z)
@@ -149,6 +150,10 @@ describe('api-downloadDataOpts', function() {
         let c = await call({ timeZone: 'UTC' })
         assert.strictEqual(typeof c.r, 'string')
         assert.ok(c.r.startsWith('9999-12-31T23:59:59, 1.5, 2.5, 0.5, 1.25, 3, '), c.r)
+        //數字字串(判定同wsemi之iseint): 依其數值換算, 不當成日期文字解析
+        script = [{ status: 200, body: [mk('1700000000000', '1700014399999')] }]
+        let d = await call({ timeZone: 'UTC' })
+        assert.strictEqual(d.r, '2023-11-14T22:13:20, 1.5, 2.5, 0.5, 1.25, 3, 2023-11-15T02:13:19, 4, 5, 6, 7')
         //無效: 開盤或收盤為負數、超出時間戳範圍(含僅超過上界1毫秒)、小數、非數字、空列
         let bads = [mk(-1, 14399999), mk(1, -1), mk(1e17, 14399999), mk(1, 1e17), mk(253402300800000, 14399999), mk(1, 253402300800000), mk(1.5, 14399999), mk(1, 1.5), mk('abc', 14399999), mk(1, 'abc'), mk(null, 14399999), []]
         for (let i = 0; i < bads.length; i++) {
@@ -156,8 +161,29 @@ describe('api-downloadDataOpts', function() {
             let { r, err, logs } = await call({ timeZone: 'UTC' })
             assert.strictEqual(err, null, String(i))
             assert.strictEqual(r, undefined, String(i))
-            assert.ok(logs.some((l) => l.startsWith('can not get k-data for symbol[TESTUSDT] Error: invalid row')), `${i} ${JSON.stringify(logs)}`)
+            //W42: 固定前綴加錯誤類別(無代碼), 不印原始訊息與堆疊
+            assert.deepStrictEqual(logs.filter((l) => l.startsWith('can not get k-data')), ['can not get k-data for symbol[TESTUSDT] (Error)'], String(i))
+            assert.ok(logs.every((l) => l.indexOf('invalid row') < 0 && l.indexOf('    at ') < 0), `${i} ${JSON.stringify(logs)}`)
         }
+    })
+
+    it('DD6 timeStart、timeEnd之年份超出9999者拒絕(帶時區偏移者以換算為UTC後之年份計), 不送請求; 9999年之末仍接受', async function() {
+        //W38: 年份超出9999者拒絕, 訊息 invalid timeStart、invalid timeEnd, 先於任何連網
+        for (let v of ['9999-12-31T23:59:59-05:00', '+012023-11-14T00:00:00Z', '+012023-11-14T00:00:00']) {
+            for (let timeZone of ['UTC', 'Asia/Taipei']) {
+                let a = await call({ timeZone }, v)
+                assert.strictEqual(a.err?.message, 'invalid timeStart', `${v} ${timeZone}`)
+                let b = await call({ timeZone }, '2023-11-14T00:00:00', v)
+                assert.strictEqual(b.err?.message, 'invalid timeEnd', `${v} ${timeZone}`)
+            }
+        }
+        assert.strictEqual(reqs.length, 0)
+        //對照: 9999年之末為合法之界線, 照送請求(訖點為該時刻之毫秒)
+        script = [{ status: 200, body: [row] }]
+        let c = await call({ timeZone: 'UTC' }, '2023-11-14T00:00:00', '9999-12-31T23:59:59')
+        assert.strictEqual(c.err, null)
+        assert.strictEqual(reqs.length, 1)
+        assert.strictEqual(new URL(`http://x${reqs[0]}`).searchParams.get('endTime'), '253402300799000')
     })
 
 })

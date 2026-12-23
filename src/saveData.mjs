@@ -1,8 +1,5 @@
 import path from 'path'
 import fs from 'fs'
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import some from 'lodash-es/some.js'
@@ -15,19 +12,17 @@ import addSecond from 'wsemi/src/addSecond.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import { downloadDataDetail } from './downloadData.mjs'
 import checkDataComplete from './checkDataComplete.mjs'
 import aggregateData from './aggregateData.mjs'
 import { getIntervals, getIntervalPlan, readDayStart, readTimeZone } from './intervals.mjs'
 import { readFetchOpts } from './requestKlines.mjs'
-import { readGapOpts, gridOpens, fpGapsOf, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
+import { readGapOpts, gridOpens, GAP_FILE, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
 import { checkPathName, readFdData } from './checkPaths.mjs'
-import { ensureFolder } from './folders.mjs'
+import { ensureFolder, nameOf } from './folders.mjs'
 import { getNetReader } from './opts.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
 
 
 /**
@@ -41,11 +36,11 @@ ot.extend(timezone)
  * (1)直接下載原生週期：各根以交易所之UTC格線起訖，存於'<週期鍵>'資料夾。opt.aggregateFrom為'none'、或為'auto'(預設)而原生格線於期間內之各偏移下皆與opt.timeZone之界線對齊(例如台北之1m、5m、15m、30m、1hr、2hr、4hr、8hr，UTC之1day，或任何時區之3m)時為此方式。opt.timeZone只決定時間字串之標示與分段起點，例如aggregateFrom為'none'且timeZone為'Asia/Taipei'時1day之各根標為'YYYY-MM-DDT08:00:00'。
  * (2)合併：opt.aggregateFrom為'auto'(預設)或基底週期鍵，且原生格線與opt.timeZone之界線不對齊時，下載較短之原生週期(基底)後合併，各根以timeZone之界線起訖(例如台北之1day為當地00:00至24:00，由8hr合併3根；UTC+9之4hr由1hr合併4根；UTC+5:30之1hr由30m合併2根)。基底存於'<基底週期鍵>_tz<±HHMM>_d<dayStart之YYYYMMDD>'資料夾，合併之序列存於'<週期鍵>_tz<±HHMM>_d<YYYYMMDD>_from<基底週期鍵>'資料夾，皆不與直接下載之'<週期鍵>'資料夾共用；偏移或dayStart不同之呼叫用不同之資料夾，不會互相覆蓋或錯位(資料夾名可由getIntervalPlan預先得知，亦見回傳之aggregate.key與aggregate.baseKey)。
  * 基底由週期鍵、timeZone與aggregateFrom決定，與端點無關；價格與溢價指數請以相同之aggregateFrom呼叫(或明給同一個基底週期鍵)，並可比對兩者回傳之aggregate.key是否相同以確認用了同一基底與界線。交易所於少數維護日各週期之資料不一致(實測溢價指數由8hr與由4hr合併之台北日線，2020至2026年約10日不等，多為筆數欄；價格無此現象)，故不同基底之合併結果可能不同，需與既有資料可比者請明給基底週期鍵。
- * 須合併時timeZone須於資料期間(dayStart至現在後1年)內為固定偏移，有日光節約時間或偏移變動者拋錯(請改給固定偏移，如'Etc/GMT+5'，或執行環境之Intl支援時之'-05:00')，各根之時長恆為該週期之秒數，不提供23或25小時之日；'auto'而目標之原生格線於期間內之各偏移下皆對齊者(例如有日光節約之時區之3m、1hr)為直接下載，不要求固定偏移(直接下載時，日光節約回撥之一小時內時間標示會重複，且切換日之分段沿用既有之限制)。絕對值小於30分之非零偏移不支援(時間函式庫無法正確處理)。
+ * 須合併時timeZone須於資料期間(dayStart至現在後1年)內為固定偏移，有日光節約時間或偏移變動者拋錯(請改給固定偏移，如'Etc/GMT+5'，或執行環境之Intl支援時之'-05:00')，各根之時長恆為該週期之秒數，不提供23或25小時之日；'auto'而目標之原生格線於期間內之各偏移下皆對齊者(例如有日光節約之時區之3m、1hr)為直接下載，不要求固定偏移(直接下載時，日光節約回撥之一小時內時間標示會重複；各分段為本段起點至下一段起點，切換日不缺、不重複)。絕對值小於30分之非零偏移不支援(時間函式庫無法正確處理)。
  * 週期鍵、opt.aggregateFrom(給了而無效)、opt.timeZone無效時拋錯，拋錯先於任何連網、建夾、寫檔，訊息依'invalid <名稱>: must be <種類>'且不帶輸入值。
  * name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與<>:"|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者；各平台同一判定)；opt.fdData(根資料夾)給了而無效(非字串、空字串、全為空白、含NUL、讀取拋錯；undefined與null視為未給)亦同。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值。
  * 資料夾之存在與建立一律跟進連結(目錄連結或junction指向之資料夾視為存在，不因此每次重抓)；opt.fdData指向一般檔案、或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)。
- * 寫檔：分段檔與合併檔以同夾暫存檔再改名之方式寫入(wsemi之fsWriteTextAtomic，被他行程開著等占用時有界重試，重試為同步等待，屬排程批次工具可接受之成本)，行程中途結束不會留下半份檔；寫入後再把檔案修改時間設為請求時刻。任一分段檔寫入失敗(含設定修改時間失敗)時，其餘分段仍照常處理並更新缺根紀錄，最後以固定訊息'failed to write the segment file'(設定修改時間失敗為'failed to set the modification time of the segment file'；不帶路徑，系統錯誤碼設於err.code)拒絕，不再當成成功；已寫成之分段保留，下次呼叫再補。
+ * 寫檔：分段檔與合併檔以同夾暫存檔再改名之方式寫入(wsemi之fsWriteTextAtomic，被他行程開著等占用時有界重試，重試為同步等待，屬排程批次工具可接受之成本)，行程中途結束不會留下半份檔；寫入後再把檔案修改時間設為請求時刻。任一分段檔寫入失敗(含設定修改時間失敗)時，其餘分段仍照常處理並更新缺根紀錄，最後以固定訊息'failed to write the segment file'(設定修改時間失敗為'failed to set the modification time of the segment file'；不帶路徑，系統錯誤碼設於err.code)拒絕，不再當成成功；已寫成之分段保留，下次呼叫再補。每個寫不成之分段檔各印一行'can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'(不含根資料夾之路徑)；缺根紀錄檔寫不成者印同格式之一行，不使呼叫拒絕。
  * 合併之規則：開=首根之開、高=最高、低=最低、收=末根之收，量、成交額、筆數、主動買入量與額=加總(十進位精確加總，小數位數取各根之最大者)，開始時間=首根之開始時間，結束時間=末根之結束時間。某目標根之基底各根不齊(交易所缺漏)、未收棒或擷取於收棒前者不輸出，記入回傳之aggregate.missing。合併之分段以分段檔之修改時間判定是否重算(見aggregateData)，刪除合併分段檔即可強制重算。
  * 直接下載時，分段起點不在各根之對齊格點上者(例如aggregateFrom為'none'時台北之段起點為UTC 16:00，12hr與1day之格點不在此)，每段仍為該段應有筆數，段末根之收棒晚於段終點，完整與否以末根之名目收棒判定；最新分段於其首根開盤前回應為空，此時不寫檔且timeLast與timeKeep為undefined，仍在形成之根屬前一段，由前一段之不完整判定重抓更新。
  * 抓與用分開：本函數只負責抓、重試與標註，遇缺數據時怎麼用由使用端決定。每段之請求失敗時重試(見downloadData；預設3次，間隔1、3、9秒，逾時opt.timeRequest)；418(IP封鎖)、429之Retry-After超過opt.timeRetryMax或用盡重試、403(防火牆封鎖)用盡重試、或連續opt.netFailTimes(預設3)段皆為連線層失敗(連線錯誤、逾時)時，本次執行停止送出後續請求(其餘分段列入failed，attempts為0)。
@@ -197,14 +192,6 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
     //timeZone, dayStart, timeGrace, timeBudget, useDryRun, useShowLog, fo, go, 已於saveData檢查, 檢查之值即使用之值
     let { timeZone, dayStart, timeGrace, timeBudget, useDryRun, useShowLog, fo, go } = cfg
 
-    //ott
-    let ott = (input) => {
-        if (input === undefined || input === null) {
-            return ot().tz(timeZone)
-        }
-        return ot.tz(input, timeZone)
-    }
-
     //kp, 週期表(dataInterval送交易所之週期, dataSec每根秒數, hourInterval每段時數, dataNum每段筆數), 見intervals.mjs之getIntervals
     let kp = getIntervals()
 
@@ -232,11 +219,8 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
     let _timeStart = timeStart
     // console.log('_timeStart', _timeStart)
 
-    //now
-    let now = ott()
-
-    //_timeEnd
-    let _timeEnd = now.format('YYYY-MM-DDTHH:mm:ss')
+    //_timeEnd, 現在
+    let _timeEnd = ms2time(Date.now(), timeZone)
     // console.log('_timeEnd', _timeEnd)
 
     //rts, 生成_timeStart至_timeEnd內每4小時資訊
@@ -252,14 +236,18 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
         t = addHour(_timeStart, n)
         // console.log('t', t)
 
+        //ms, 起點之毫秒
+        let ms = time2ms(t, timeZone)
+
         //tag
-        let tag = ott(t, 'YYYY-MM-DDTHH:mm:ss').format('YYYYMMDDHHmmss')
+        let tag = ms2tag(ms, timeZone)
         // console.log('tag', tag)
 
         //push
         rts.push({
             tag,
             t,
+            ms,
         })
 
         //check
@@ -280,7 +268,7 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
             gs.save()
         }
         catch (err) {
-            console.log(`can not save file`, fpGapsOf(fd), err)
+            console.log(`can not save file ${nameOf(fd, GAP_FILE)} ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
         }
     }
 
@@ -338,24 +326,27 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
             // console.log(`get(rts, k)`, get(rts, k))
             // console.log(`get(rts, k+1)`, get(rts, k + 1))
 
+            //range, 本段請求之起訖毫秒: 起點至下一段起點減1秒, 各段首尾相接(日光節約開始與結束之切換處亦不缺、不重疊); 不以te之字串換算, 因秋季重複之時段取較早者時會漏掉第二次出現
+            let range = {
+                startMs: get(rts, `${k}.ms`),
+                endMs: get(rts, `${k + 1}.ms`) - 1000,
+            }
+
+            //check, 整段落在日光節約開始時跳過之時段者沒有內容(起點推移後不早於下一段起點), 其時刻屬下一段
+            if (range.endMs < range.startMs) {
+                continue
+            }
+
+            //isNominal, numExpect, 長度等於名目時數者應有筆數即dataNum, 否則(跨日光節約切換)以原生格線計
+            let isNominal = range.endMs + 1000 - range.startMs === hourInterval * 3600 * 1000
+            let numExpect = isNominal ? dataNum : size(gridOpens(range.startMs, range.endMs, interval))
+
             //fp
             let fp = `${fd}/${tag}.csv`
             // console.log('fp', fp)
 
-            //rangeOf, 本段請求之起訖毫秒(同downloadData之startTime與endTime); 只在需要時才換算(請求皆成功且無紀錄檔時不多做時間換算)
-            let range = null
-            let rangeOf = () => {
-                if (range === null) {
-                    range = {
-                        startMs: ott(ts, 'YYYY-MM-DDTHH:mm:ss').valueOf(),
-                        endMs: ott(te, 'YYYY-MM-DDTHH:mm:ss').valueOf(),
-                    }
-                }
-                return range
-            }
-
             //ckComplete, 確認是否完整, 回傳不完整原因, 完整時回傳空字串; num為應有筆數(已標註缺根之根不計)
-            let ckComplete = (num = dataNum) => {
+            let ckComplete = (num = numExpect) => {
 
                 let c = fs.readFileSync(fp, 'utf8')
 
@@ -386,10 +377,9 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
                     }
                     return 'pending'
                 }
-                let expected = gridOpens(rangeOf().startMs, rangeOf().endMs, interval)
-                let num = size(expected) - sm.noData
+                let num = numExpect - sm.noData
                 if (!fsIsFile(fp)) {
-                    return num === 0 && size(expected) > 0 ? '' : 'notExist'
+                    return num === 0 && numExpect > 0 ? '' : 'notExist'
                 }
                 if (num <= 0) {
                     return 'count'
@@ -431,13 +421,11 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
             }
 
             //a, 本段之嘗試
-            let a = { tag, ts, te, fp, startMs: null, endMs: null, tObs: null, kind: '', httpStatus: null, code: null, attempts: 0, opens: null }
+            let a = { tag, ts, te, fp, startMs: range.startMs, endMs: range.endMs, isNominal, tObs: null, kind: '', httpStatus: null, code: null, attempts: 0, opens: null }
             att.push(a)
 
             //check, 已停止送出請求(418、429、403, 續送會延長封鎖; 或連續之連線層失敗)時本段不請求, 記為未問到
             if (ctx.halted) {
-                a.startMs = rangeOf().startMs
-                a.endMs = rangeOf().endMs
                 a.tObs = Date.now()
                 a.kind = ctx.haltKind
                 if (useShowLog) {
@@ -463,15 +451,13 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
                 timeRetryMax: fo.timeRetryMax,
                 timeRequest: fo.timeRequest,
                 useShowLog,
-            }, ctx)
+            }, ctx, range)
             let cs = d.result
             a.kind = d.kind
             a.httpStatus = d.httpStatus
             a.code = d.code
             a.attempts = d.attempts
             a.opens = d.opens
-            a.startMs = d.startTime
-            a.endMs = d.endTime
 
             //netFails, 連續若干段皆為連線層失敗時停止本次執行之後續請求(斷線時免得每段各等重試與逾時)
             if (d.kind === 'network' || d.kind === 'timeout') {
@@ -510,7 +496,7 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
                 }
             }
             catch (err) {
-                console.log(`can not save file for ${name} ${type} [${ts}] -> [${te}]`, err.message, err.code)
+                console.log(`can not save file ${nameOf(fd, `${tag}.csv`)} ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
                 if (writeErr === null) {
                     writeErr = err
                 }
@@ -533,6 +519,11 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
             return
         }
         let expected = gridOpens(a.startMs, a.endMs, interval).filter((o) => o + dataSec * 1000 + timeGrace <= a.tObs)
+
+        //跨日光節約切換之分段: 秋季重複之時段內第二次出現之根, 其牆鐘字串讀回時為第一次出現, 無法記於紀錄檔, 故不列入(仍計入應有筆數, 缺少時該段每次執行皆重抓)
+        if (!a.isNominal) {
+            expected = expected.filter((o) => time2ms(ms2time(o, timeZone), timeZone) === o)
+        }
         let resp = new Set(a.opens || [])
         let lack = some(expected, (o) => !resp.has(o))
         if (gs.has(a.tag) || lack) {

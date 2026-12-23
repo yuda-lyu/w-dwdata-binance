@@ -1,16 +1,10 @@
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import map from 'lodash-es/map.js'
 import iseint from 'wsemi/src/iseint.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { readBarGrid } from './aggregateFunding.mjs'
 import { METRICS_KEYS } from './downloadMetrics.mjs'
 import { getReader } from './opts.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time } from './timeZone.mjs'
 
 
 //snapRecords, 檢測各筆並取出轉換後之值(每欄只讀一次): 各筆須為一般物件(wsemi isPlainObj), timeMs為毫秒時間戳之整數(數字或數字字串; 範圍同wsemi iseint之'timestamp', 即-62167219200000至253402300799999, 微秒等過大之值拒收)且各筆相異, 各數值欄為有限數或未給(undefined、null視為無值)
@@ -111,7 +105,7 @@ let aggregateMetrics = (records, interval, opt = {}) => {
     return map(os, (o) => {
         let b = bars.get(o)
         let r = {
-            time: ot.tz(o, timeZone).format('YYYY-MM-DDTHH:mm:ss'),
+            time: ms2time(o, timeZone),
             timeMs: o,
             count: b.count,
             timeLastMs: b.timeLastMs,

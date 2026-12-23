@@ -117,6 +117,17 @@ describe('unit-checkDataComplete', function() {
         assert.deepStrictEqual(checkDataComplete(c, { ...opt4h, mtimeMs: close4h + grace }), { complete: true, reason: '' })
     })
 
+    it('U7b 末列開始時間落在目標時區秋季重複之時段者, 以較晚者計名目收棒(不提早判為已收棒)', function() {
+        //W41: 美東 2023-11-05T01:59:00 為 05:59Z 與 06:59Z 兩者, 分段之末列為後者
+        let tz = 'America/New_York'
+        let c = mkCsv({ startMs: Date.parse('2023-11-05T05:00:00Z'), n: 120, dataSec: 60, tz })
+        assert.ok(c.split('\n')[119].startsWith('2023-11-05T01:59:00, '), '期望值自證')
+        let close = Date.parse('2023-11-05T07:00:00Z')
+        let call = (mtimeMs) => checkDataComplete(c, { dataNum: 120, dataSec: 60, mtimeMs, timeZone: tz })
+        assert.deepStrictEqual(call(close + grace - 1), { complete: false, reason: 'beforeClose' })
+        assert.deepStrictEqual(call(close + grace), { complete: true, reason: '' })
+    })
+
     it('U8 非整點時區之段末根跨段界時, 以末根名目收棒判斷而非段界', function() {
         //R06: Asia/Kolkata(+5:30)之段界為 18:30Z, 4h棒以 UTC 對齊, 段末根 16:00Z 開盤、20:00Z 名目收棒
         let tz = 'Asia/Kolkata'

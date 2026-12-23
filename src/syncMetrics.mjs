@@ -1,15 +1,10 @@
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import saveMetrics from './saveMetrics.mjs'
 import { METRICS_OPTS } from './downloadMetrics.mjs'
 import { checkEndpoint, readTimeZone, readDayStart, readRunOpts } from './fundingCommon.mjs'
 import { checkPathName, readFdData } from './checkPaths.mjs'
 import { getNetReader } from './opts.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time } from './timeZone.mjs'
 
 
 /**
@@ -20,7 +15,7 @@ ot.extend(timezone)
  * @function syncMetrics
  * @param {String} name - 資料名稱分類，例如幣種(如 BTC)；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} type - 資料類型分類，例如 'metrics'；儲存路徑之一段(單一資料夾名，規則同saveData)
- * @param {String} endpoint - 日檔所在之資料夾網址(http或https)，例如 'https://data.binance.vision/data/futures/um/daily/metrics'
+ * @param {String} endpoint - 完整之 http:// 或 https:// 網址(不含空白與控制字元，不代為去除)：日檔所在之資料夾，例如 'https://data.binance.vision/data/futures/um/daily/metrics'
  * @param {String} symbol - 交易對(如 'BTCUSDT')
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拋錯(未啟動計時器)，見downloadData
@@ -63,7 +58,7 @@ let syncMetrics = (name, type, endpoint, symbol, opt = {}) => {
         }
         b = true
         if (useShowLog) {
-            console.log('syncMetrics run...', ot().tz(timeZone).format('YYYY-MM-DDTHH:mm:ss'))
+            console.log('syncMetrics run...', ms2time(Date.now(), timeZone))
         }
         saveMetrics(name, type, endpoint, symbol, {
             dayStart,
@@ -77,7 +72,7 @@ let syncMetrics = (name, type, endpoint, symbol, opt = {}) => {
             timeRequest: fo.timeRequest,
         })
             .catch((err) => {
-                console.log('err', err)
+                console.log(`can not sync metrics-data for symbol[${symbol}] ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
             })
             .finally(() => {
                 b = false

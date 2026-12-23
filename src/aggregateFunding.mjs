@@ -1,6 +1,3 @@
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import iseint from 'wsemi/src/iseint.mjs'
@@ -10,10 +7,7 @@ import { ANCHOR_SEC, getIntervalPlan } from './intervals.mjs'
 import { decSum } from './aggregateData.mjs'
 import { reDec, readTimeZone, readDayStart } from './fundingCommon.mjs'
 import { getReader } from './opts.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time } from './timeZone.mjs'
 
 
 let mod = (x, m) => ((x % m) + m) % m
@@ -124,7 +118,7 @@ let aggregateFunding = (records, interval, opt = {}) => {
     return map(os, (o) => {
         let sumText = decSum(bars.get(o))
         return {
-            time: ot.tz(o, timeZone).format('YYYY-MM-DDTHH:mm:ss'),
+            time: ms2time(o, timeZone),
             timeMs: o,
             sum: Number(sumText),
             sumText,

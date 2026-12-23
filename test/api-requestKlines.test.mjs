@@ -211,7 +211,7 @@ describe('api-requestKlines', function() {
         assert.deepStrictEqual(classifyResult({ response: null, err: { code: 'ECONNRESET' }, aborted: false }), { kind: 'network', httpStatus: null, code: 'ECONNRESET', retryAfter: null, retry: true })
     })
 
-    it('K10 429 之 Retry-After 為 HTTP 日期時依其與現在之差等待(假時鐘); 無法解析者依退避', async function() {
+    it('K10 429 之 Retry-After 為 HTTP 日期時依其與現在之差等待(假時鐘); 無法解析者依退避(各寫法見K17~K19)', async function() {
         //W13: Retry-After(秒數或 HTTP 日期)不超過上限時依之
         let now = Date.parse('2026-03-01T00:00:00Z')
         install(now)
@@ -437,6 +437,73 @@ describe('api-requestKlines', function() {
         }
         finally {
             console.log = log
+        }
+    })
+
+    //retryOnce, 以429與所給之Retry-After回應一次, 其後成功; 回傳 [重試前之等待, 請求數, 是否停止, 停止之種類]
+    let retryOnce = async (v) => {
+        script = [{ status: 429, body: {}, headers: { 'Retry-After': v } }, { status: 200, body: [] }]
+        reqs = []
+        waits = []
+        let ctx = {}
+        await requestKlines(ep(), params, fo(), ctx)
+        return [waits, reqs.length, ctx.halted === true, ctx.haltKind]
+    }
+
+    it('K17 Retry-After 不合文法(負數、小數、帶符號、夾帶文字、單位、空字串等)或日期不存在者視為未給: 依退避等1秒後重試, 不立即重試亦不停止', async function() {
+        //W13: 只收非負整數秒與HTTP日期之三種寫法(名稱區分大小寫); 其餘依退避. 現在為2026-12-24, 下列日期若被進位則為多年之後而停止
+        install(Date.parse('2026-12-24T00:00:00Z'))
+        try {
+            let bads = [
+                '-5', '+5', '1.5', '1e1', '0x10', '5s', '5 s', '5;', 'abc', 'abc 5', 'abc 12', 'abc 1', 'soon', '',
+                'Fri, 30 Feb 2031 00:00:00 GMT', 'Tue, 31 Feb 2099 00:00:00 GMT', 'Sunday, 30-Feb-31 00:00:00 GMT', 'Fri Feb 30 00:00:00 2031', //日期不存在
+                'Thu, 24 Dec 2026 24:00:00 GMT', 'Thu, 24 Dec 2026 00:60:00 GMT', 'Thu, 24 Dec 2026 00:00:61 GMT', //時刻超出範圍
+                '2026-12-24T00:00:07Z', '24 Dec 2026 00:00:07 GMT', 'Thu, 24 Dec 2026 00:00:07', 'Thu, 24 Dec 2026 00:00:07 +0800', 'thu, 24 dec 2026 00:00:07 gmt', 'Thu, 4 Dec 2031 00:00:07 GMT', 'Thu Dec 4 00:00:07 2031', //非三種寫法
+            ]
+            for (let v of bads) {
+                assert.deepStrictEqual(await retryOnce(v), [[1000], 2, false, undefined], JSON.stringify(v))
+            }
+        }
+        finally {
+            uninstall()
+        }
+    })
+
+    it('K18 Retry-After 多值只看第一項: 首項不合文法時視為未給, 不改看其後各項; 首項合格者依之', async function() {
+        //W13、W24: 重複之標頭由Headers以', '串接
+        install(Date.parse('2026-12-24T00:00:00Z'))
+        try {
+            for (let v of ['abc, 7', '-5, 7', ', 7', '1.5, 7', 'Fri, 30 Feb 2031 00:00:00 GMT, 7', 'Thu, 24 Dec 2026, 7']) {
+                assert.deepStrictEqual(await retryOnce(v), [[1000], 2, false, undefined], v)
+            }
+            for (let [v, ms] of [['30, 120', 30000], ['7, abc', 7000], ['7 ,9', 7000], ['7\t, 9', 7000], ['0, 9', 0], ['Thu, 24 Dec 2026 00:00:07 GMT, 9', 7000], ['Thu Dec 24 00:00:08 2026, 9', 8000], ['Wed, 21 Oct 2015 07:28:00 GMT, 50', 0]]) {
+                assert.deepStrictEqual(await retryOnce(v), [[ms], 2, false, undefined], v)
+            }
+        }
+        finally {
+            uninstall()
+        }
+    })
+
+    it('K19 Retry-After 之合格寫法: 秒數與 IMF-fixdate、rfc850-date、asctime-date(皆為UTC); 過去之日期為0; 閏秒60可收; 超過上限(含位數過多)即停止', async function() {
+        //W13
+        install(Date.parse('2026-12-24T00:00:00Z'))
+        try {
+            let goods = [
+                ['0', 0], ['7', 7000], ['007', 7000], ['60', 60000],
+                ['Thu, 24 Dec 2026 00:00:07 GMT', 7000], ['Thursday, 24-Dec-26 00:00:08 GMT', 8000], ['Thu Dec 24 00:00:09 2026', 9000],
+                ['Thu, 24 Dec 2026 00:00:60 GMT', 60000],
+                ['Wed, 21 Oct 2015 07:28:00 GMT', 0], ['Sunday, 06-Nov-94 08:49:37 GMT', 0], ['Sun Nov  6 08:49:37 1994', 0], //過去(兩位數年94依現在取1994, 非2094)
+            ]
+            for (let [v, ms] of goods) {
+                assert.deepStrictEqual(await retryOnce(v), [[ms], 2, false, undefined], v)
+            }
+            for (let v of ['61', '9'.repeat(400), 'Thu, 24 Dec 2026 00:01:01 GMT', 'Thursday, 24-Dec-26 00:01:01 GMT', 'Thu Dec 24 00:01:01 2026', 'Wednesday, 01-Jan-76 00:00:00 GMT']) { //兩位數年76為2076(未逾50年)
+                assert.deepStrictEqual(await retryOnce(v), [[], 1, true, 'rateLimited'], v.slice(0, 40))
+            }
+        }
+        finally {
+            uninstall()
         }
     })
 

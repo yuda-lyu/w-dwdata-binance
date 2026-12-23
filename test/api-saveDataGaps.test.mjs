@@ -2,6 +2,7 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import http from 'http'
+import util from 'util'
 import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
@@ -16,7 +17,7 @@ ot.extend(utc)
 ot.extend(timezone)
 
 
-//規格: sgud/rule/rulebook.md W13(重試)、W14(分類與可達之判定)、W15(標註、紀錄檔、完整性、手動重置)、W16(回傳之failed、gaps、items[].reason, aggregate.missing之cause)
+//規格: sgud/rule/rulebook.md W13(重試)、W14(分類與可達之判定)、W15(標註、紀錄檔、完整性、手動重置)、W16(回傳之failed、gaps、items[].reason, aggregate.missing之cause)、W42(紀錄檔寫入失敗之訊息)
 //假交易所 + 假時鐘(「現在」與檔案修改時間皆為注入之時刻) + 注入之計時器(重試之等待只記錄不真的等)
 
 let H = 3600 * 1000
@@ -975,7 +976,7 @@ describe('api-saveDataGaps', function() {
         let logs = []
         let log = console.log
         console.log = (...args) => {
-            logs.push(args.map((v) => (v instanceof Error ? v.message : String(v))).join(' '))
+            logs.push(util.format(...args)) //同 console 之實際輸出(錯誤物件含堆疊)
         }
         let r = null
         try {
@@ -984,7 +985,8 @@ describe('api-saveDataGaps', function() {
         finally {
             console.log = log
         }
-        assert.ok(logs.some((v) => v.indexOf('can not save file') === 0 && v.indexOf('_gaps.json') > 0))
+        //W42: 檔案名稱之相對部分與錯誤類別, 不帶根資料夾之路徑、原始訊息與堆疊
+        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file') >= 0), ['can not save file S24/price/4hr/_gaps.json (Error)'])
         assert.deepStrictEqual(r.gaps.map((v) => [v.tag, v.from, v.state]), [[tagOf(0), fmt(GAP), 'pending']])
         assert.deepStrictEqual(listTree(fdOf('S24')), [`${tagOf(0)}.csv`, `${tagOf(1)}.csv`, '_gaps.json'])
         assert.strictEqual(fs.statSync(gpOf('S24')).isDirectory(), true)

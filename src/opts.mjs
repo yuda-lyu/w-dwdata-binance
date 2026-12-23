@@ -70,7 +70,7 @@ let isTimeText = (v) => {
 let isTimeMs = (ms) => ms >= 0
 
 //isDayStart, opt.dayStart之判定: 存在之日期'YYYY-MM-DD', 通過文字判定; 給了timeZone者其00:00依之換算亦須通過換算判定. 時區無法換算(無效時區)時不做換算判定, 由各入口之時區檢測報錯.
-//1970-01-02起者於任何UTC偏移(絕對值小於24小時)皆不早於下限, 免換算(dayjs之tz解析會讀取現在時刻, 一般之dayStart不多讀)
+//1970-01-02起者於任何UTC偏移(絕對值小於24小時)皆不早於下限, 免換算(dayjs之tz解析會讀取現在時刻, 一般之dayStart不多讀); 故會換算者只有'1970-01-01', 且只看正負, 與主機時區無關, 不改經timeZone.mjs(規則帳本W41)
 let isDayStart = (v, timeZone) => {
     if (!isday(v) || !isTimeText(v)) {
         return false

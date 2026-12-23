@@ -1,6 +1,7 @@
 import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import istime from 'wsemi/src/istime.mjs'
+import isHttpUrl from 'wsemi/src/isHttpUrl.mjs'
 import { FETCH_OPTS } from './requestKlines.mjs'
 import { readDayStart, readTimeZone } from './intervals.mjs'
 import { checkStr } from './checkPaths.mjs'
@@ -23,18 +24,9 @@ let rateTypeOf = (v) => (isestr(v) ? v : '')
 let fundingKey = (timeMs, rateType) => `${timeMs}|${rateTypeOf(rateType)}`
 
 
-//checkEndpoint, 一般參數: http或https網址(訊息不帶網址, 網址可能含帳密或權杖)
+//checkEndpoint, 一般參數: 完整之http或https網址, 依wsemi之isHttpUrl(訊息不帶網址, 網址可能含帳密或權杖); 'http:host'、含空白或控制字元等URL建構子會自行改寫之寫法不收, 免得請求送往與所給者不同之位址
 let checkEndpoint = (v) => {
-    let protocol = ''
-    if (isestr(v)) {
-        try {
-            protocol = new URL(v).protocol
-        }
-        catch (err) {
-            protocol = ''
-        }
-    }
-    if (protocol !== 'http:' && protocol !== 'https:') {
+    if (!isHttpUrl(v)) {
         throw new Error('invalid endpoint: must be an http or https URL')
     }
 }

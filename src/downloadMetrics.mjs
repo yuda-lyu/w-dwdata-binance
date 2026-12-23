@@ -1,6 +1,3 @@
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import map from 'lodash-es/map.js'
 import istime from 'wsemi/src/istime.mjs'
 import isday from 'wsemi/src/isday.mjs'
@@ -10,11 +7,8 @@ import { paceRequest } from './downloadFunding.mjs'
 import { checkEndpoint, checkTime, checkTimeMs, readTimeZone, readRunOpts } from './fundingCommon.mjs'
 import { checkPathName } from './checkPaths.mjs'
 import { getNetReader } from './opts.mjs'
+import { ms2time, time2ms } from './timeZone.mjs'
 import { readZipSingle } from './readZip.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
 
 
 //幣安USDⓈ-M合約之metrics歷史(公開資料檔 data.binance.vision 之日檔)之下載與解析; 各日檔為一個zip, 內含一個CSV(每5分鐘一列, create_time為UTC)
@@ -277,7 +271,7 @@ let logNoFile = (symbol, d) => {
  */
 let toMetricsRecord = (r, timeZone, time) => {
     let o = {
-        time: time !== undefined ? time : ot.tz(r.timeMs, timeZone).format('YYYY-MM-DDTHH:mm:ss'),
+        time: time !== undefined ? time : ms2time(r.timeMs, timeZone),
         timeMs: r.timeMs,
     }
     for (let i = 0; i < METRICS_KEYS.length; i++) {
@@ -295,7 +289,7 @@ let toMetricsRecord = (r, timeZone, time) => {
  *
  * @async
  * @function downloadMetrics
- * @param {String} endpoint - 日檔所在之資料夾網址(http或https)，例如 'https://data.binance.vision/data/futures/um/daily/metrics'
+ * @param {String} endpoint - 完整之 http:// 或 https:// 網址(不含空白與控制字元，不代為去除)：日檔所在之資料夾，例如 'https://data.binance.vision/data/futures/um/daily/metrics'
  * @param {String} symbol - 交易對，例如 'BTCUSDT'(大小寫須同交易所；組成網址之一段，規則同name)
  * @param {String} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，不早於1970-01-01T00:00:00Z)
  * @param {String} timeEnd - 結束時間，格式同timeStart(含該秒)，不得早於timeStart
@@ -353,9 +347,9 @@ let downloadMetricsDetail = async (endpoint, symbol, timeStart, timeEnd, opt = {
     let timeZone = readTimeZone(rd)
 
     //startMs, endMs, 換算判定(早於1970-01-01T00:00:00Z即拒, 先於任何連網); timeEnd含該秒
-    let startMs = ot.tz(timeStart, timeZone).valueOf()
+    let startMs = time2ms(timeStart, timeZone)
     checkTimeMs(startMs, 'timeStart')
-    let endMs = ot.tz(timeEnd, timeZone).valueOf()
+    let endMs = time2ms(timeEnd, timeZone)
     checkTimeMs(endMs, 'timeEnd')
     endMs += 999
     if (endMs < startMs) {

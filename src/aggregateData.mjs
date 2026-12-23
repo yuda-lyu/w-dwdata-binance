@@ -1,8 +1,5 @@
 import fs from 'fs'
 import path from 'path'
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import split from 'lodash-es/split.js'
@@ -15,10 +12,7 @@ import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { getIntervals, ANCHOR_SEC } from './intervals.mjs'
 import { ensureFolder } from './folders.mjs'
 import { openGapStore } from './gaps.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
 
 
 let H = 3600 * 1000
@@ -140,9 +134,9 @@ let aggregateData = (opt) => {
     //phase, 目標之各根起點(timeZone之界線)於UTC之相位
     let phase = get(ANCHOR_SEC, plan.interval, 0) * 1000 - plan.utcOffset * 60 * 1000
 
-    let fmt = (ms) => ot.tz(ms, timeZone).format('YYYY-MM-DDTHH:mm:ss')
-    let tagOf = (ms) => ot.tz(ms, timeZone).format('YYYYMMDDHHmmss')
-    let parseTime = (s) => ot.tz(s, timeZone).valueOf()
+    let fmt = (ms) => ms2time(ms, timeZone)
+    let tagOf = (ms) => ms2tag(ms, timeZone)
+    let parseTime = (s) => time2ms(s, timeZone)
 
     let t0 = parseTime(`${dayStart}T00:00:00`)
     let now = Date.now()

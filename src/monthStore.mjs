@@ -1,19 +1,14 @@
 import fs from 'fs'
 import path from 'path'
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import addMonth from 'wsemi/src/addMonth.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
-import { isFolder, ensureFolder } from './folders.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import { isFolder, ensureFolder, nameOf } from './folders.mjs'
+import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
 
 
 //月檔之存檔(內部使用; 資金費率與metrics共用之單一實作): 每月(依timeZone之該月1日00:00起)一檔'YYYYMM01000000.csv', 每列以', '分隔且首兩欄為'時間字串, 毫秒';
@@ -30,18 +25,15 @@ let reMonthFile = /^(\d{4}(?:0[1-9]|1[0-2])01000000)\.csv$/
 
 let reMs = /^\d{1,16}$/
 
-//fmtTime, 月檔與回傳之時間字串(依timeZone)
-let fmtTime = (ms, timeZone) => ot.tz(ms, timeZone).format('YYYY-MM-DDTHH:mm:ss')
-
 //monthTagOf, 某時刻所屬之月(依timeZone)之tag
-let monthTagOf = (ms, timeZone) => `${ot.tz(ms, timeZone).format('YYYYMM')}01000000`
+let monthTagOf = (ms, timeZone) => `${ms2tag(ms, timeZone).slice(0, 6)}01000000`
 
 //monthBounds, 月之起訖毫秒[startMs, endMs)(依timeZone之該月1日00:00至次月1日00:00); 9999年12月無次月(addMonth回'')時endMs為NaN
 let monthBounds = (tag, timeZone) => {
     let ym = `${tag.slice(0, 4)}-${tag.slice(4, 6)}`
     return {
-        startMs: ot.tz(`${ym}-01T00:00:00`, timeZone).valueOf(),
-        endMs: ot.tz(`${addMonth(ym, 1)}-01T00:00:00`, timeZone).valueOf(),
+        startMs: time2ms(`${ym}-01T00:00:00`, timeZone),
+        endMs: time2ms(`${addMonth(ym, 1)}-01T00:00:00`, timeZone),
     }
 }
 
@@ -104,7 +96,7 @@ let parseMonthFile = (fp, tag, timeZone, store) => {
     }
     let first = rows[0]
     let last = rows[rows.length - 1]
-    if (first.time !== fmtTime(first.timeMs, timeZone) || last.time !== fmtTime(last.timeMs, timeZone)) {
+    if (first.time !== ms2time(first.timeMs, timeZone) || last.time !== ms2time(last.timeMs, timeZone)) {
         return null
     }
     return { tag, lines, rows }
@@ -171,8 +163,8 @@ let mergeMonth = (fd, tag, vs, timeZone, store) => {
 
 /**
  * 把新取得之各筆依所屬之月併入月檔，並刪除已確定無資料之不合格月檔(內部使用；saveFunding與saveMetrics共用)。
- * 各筆依所屬之月(依timeZone)分組，由舊到新逐月以mergeMonth併入；寫檔失敗即印'can not save file'並不再寫其後之月(免得留下中間缺月)。
- * 比合格之最新月檔新而不合格之月檔(scanMonths之invalidNewer)：本次取完(fetchComplete)且全部寫成、取得至少一筆(交易所確有回答)、該月無任何筆且整月在請求起點之後者，於刪除前重讀仍不合格(同時進行之另一次呼叫可能已寫入合格之內容)才刪除；刪除失敗印'can not remove file'。
+ * 各筆依所屬之月(依timeZone)分組，由舊到新逐月以mergeMonth併入；寫檔失敗即印'can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'並不再寫其後之月(免得留下中間缺月)。
+ * 比合格之最新月檔新而不合格之月檔(scanMonths之invalidNewer)：本次取完(fetchComplete)且全部寫成、取得至少一筆(交易所確有回答)、該月無任何筆且整月在請求起點之後者，於刪除前重讀仍不合格(同時進行之另一次呼叫可能已寫入合格之內容)才刪除；刪除失敗印'can not remove file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'。
  *
  * @function saveMonthRows
  * @param {String} fd - 月檔之資料夾
@@ -209,7 +201,7 @@ let saveMonthRows = (fd, rows, timeZone, store, sc, startMs, fetchComplete) => {
             r = mergeMonth(fd, tag, vs, timeZone, store)
         }
         catch (err) {
-            console.log(`can not save file`, path.join(fd, `${tag}.csv`), err)
+            console.log(`can not save file ${nameOf(fd, `${tag}.csv`)} ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
             saveError = true
             saveErrorMs = store.msOfNew(vs[0])
             break
@@ -236,7 +228,7 @@ let saveMonthRows = (fd, rows, timeZone, store, sc, startMs, fetchComplete) => {
                 }
             }
             catch (err) {
-                console.log(`can not remove file`, fp, err)
+                console.log(`can not remove file ${nameOf(fd, `${tag}.csv`)} ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
             }
         }
     }
@@ -261,4 +253,4 @@ let readMonthRows = (fd, timeZone, store) => {
 }
 
 
-export { reMonthFile, fmtTime, monthTagOf, monthBounds, parseMonthFile, listMonthTags, scanMonths, writeAtomic, mergeMonth, saveMonthRows, readMonthRows }
+export { reMonthFile, monthTagOf, monthBounds, parseMonthFile, listMonthTags, scanMonths, writeAtomic, mergeMonth, saveMonthRows, readMonthRows }

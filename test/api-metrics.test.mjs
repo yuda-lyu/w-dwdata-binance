@@ -498,6 +498,20 @@ describe('api-metrics', function() {
         assert.deepStrictEqual(reqs.map((q) => q.raw), [`/m/${SYM}/${SYM}-metrics-2024-01-30.zip`])
     })
 
+    it('M5b 端點格式不正(前置空白、缺//、三個/、路徑含空白、尾端換行)者各函數皆拒而不請求; 正常寫法(大寫協定)照送', async function() {
+        //W30、W22: 端點之判定與資金費率為同一函數
+        let msg = 'invalid endpoint: must be an http or https URL'
+        let fdData = path.join(fdRoot, 'm5b')
+        for (let v of [` http://127.0.0.1:${port}/m`, `http:127.0.0.1:${port}/m`, `http:///127.0.0.1:${port}/m`, `http://127.0.0.1:${port}/x y`, `http://127.0.0.1:${port}/m\n`]) {
+            await assert.rejects(downloadMetrics(v, SYM, '2024-01-30T00:00:00', '2024-01-30T23:59:59', {}), (e) => e.message === msg, JSON.stringify(v))
+            await assert.rejects(saveMetrics('BTC', 'metrics', v, SYM, { fdData }), (e) => e.message === msg, JSON.stringify(v))
+            assert.throws(() => WDwdataBinance().syncMetrics('BTC', 'metrics', v, SYM, { fdData }), (e) => e.message === msg, JSON.stringify(v))
+        }
+        assert.deepStrictEqual([reqs.length, fs.existsSync(fdData)], [0, false])
+        let r = await downloadMetrics(`HTTP://127.0.0.1:${port}/m`, SYM, '2024-01-30T00:00:00', '2024-01-30T23:59:59', { timeZone: 'UTC' })
+        assert.deepStrictEqual([r.length, reqs.map((q) => q.raw)], [288, [`/m/${SYM}/${SYM}-metrics-2024-01-30.zip`]])
+    })
+
     it('M6 saveMetrics首次: 自dayStart(依時區之00:00)起逐日取至現在之前一日, 依台北之月寫入月檔(各欄為原字串), 資料夾為<type>/metrics; 無檔之日列於missingDays', async function() {
         //W29: 落檔之格式、分月、回傳
         let fdData = path.join(fdRoot, 'm6')
@@ -574,7 +588,8 @@ describe('api-metrics', function() {
         assert.strictEqual(r.complete, false)
         assert.deepStrictEqual(r.segments, [])
         assert.deepStrictEqual(r.failed, [{ ts: '2024-01-30T00:00:00', te: isoIn(startNow, 480), kind: 'saveError', httpStatus: null, code: null, attempts: 0, day: null }])
-        assert.ok(logs.some((v) => v.startsWith('can not save file')), '印出寫檔失敗')
+        //W42: 印出寫檔失敗(月檔名稱不含根資料夾之路徑)
+        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not save file')), ['can not save file BTC/metrics/metrics/20240101000000.csv (Error)'])
         assert.strictEqual(fs.existsSync(path.join(fd, '20240201000000.csv')), false, '其後之月不寫')
         assert.deepStrictEqual(fs.readdirSync(fd).filter((n) => n.endsWith('.tmp')), [], '不留暫存檔')
         fs.rmSync(path.join(fd, '20240101000000.csv'), { recursive: true })

@@ -383,7 +383,7 @@ describe('api-saveData', function() {
         assert.strictEqual(readSeg(1), csvFinal(1), '失敗之分段之後之分段照常寫成')
         assert.ok(fs.existsSync(fpOf(6)), '失敗之分段之前之分段保留')
         assert.ok(fs.statSync(fpOf(3)).isDirectory(), '佔位之資料夾不被動')
-        assert.strictEqual(logs.filter((v) => v.indexOf('can not save file for') >= 0).length, 1)
+        assert.strictEqual(logs.filter((v) => v.indexOf('can not save file ') >= 0).length, 1)
         fs.rmSync(fpOf(3), { recursive: true })
         await run()
         assert.strictEqual(readSeg(3), csvFinal(3))

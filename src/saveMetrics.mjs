@@ -1,17 +1,11 @@
 import path from 'path'
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import size from 'lodash-es/size.js'
 import { METRICS_COLS, METRICS_OPTS, isValue, fetchMetricsDays, getMetricsHooks, logMetricsFail, logNoFile, toMetricsRecord } from './downloadMetrics.mjs'
-import { fmtTime, parseMonthFile, scanMonths, saveMonthRows, readMonthRows } from './monthStore.mjs'
+import { parseMonthFile, scanMonths, saveMonthRows, readMonthRows } from './monthStore.mjs'
 import { checkEndpoint, readTimeZone, readDayStart, readRunOpts } from './fundingCommon.mjs'
 import { getReader, getNetReader } from './opts.mjs'
 import { checkPathRoot, checkPathName, readFdData } from './checkPaths.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time, time2ms } from './timeZone.mjs'
 
 
 //METRICS_FOLDER, metrics之資料夾名(位於<fdData>/<name>/<type>/之下): 不是週期鍵、亦非合併之資料夾名, 故與K線、資金費率之資料夾不共用, 即使type相同
@@ -29,7 +23,7 @@ let METRICS_FOLDER = 'metrics'
  * @returns {String} 回傳一列
  */
 let formatMetricsLine = (r, timeZone) => {
-    return [fmtTime(r.timeMs, timeZone), r.timeMs, ...r.values].join(', ')
+    return [ms2time(r.timeMs, timeZone), r.timeMs, ...r.values].join(', ')
 }
 
 
@@ -79,7 +73,7 @@ let parseMetricsFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * @function saveMetrics
  * @param {String} name - 資料名稱分類，例如幣種代號(如 BTC)；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} type - 資料類型分類，例如 'metrics'；儲存路徑之一段(單一資料夾名，規則同saveData)
- * @param {String} endpoint - 日檔所在之資料夾網址(http或https)，例如 'https://data.binance.vision/data/futures/um/daily/metrics'
+ * @param {String} endpoint - 完整之 http:// 或 https:// 網址(不含空白與控制字元，不代為去除)：日檔所在之資料夾，例如 'https://data.binance.vision/data/futures/um/daily/metrics'
  * @param {String} symbol - 交易對，例如 'BTCUSDT'(組成網址之一段，規則同name)
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadData
@@ -119,9 +113,9 @@ let saveMetrics = async (name, type, endpoint, symbol, opt = {}) => {
 
     //sc, 續抓之起點: 合格之最新月檔之末列時刻(含), 無則dayStart之00:00
     let sc = scanMonths(fd, timeZone, METRICS_STORE)
-    let startMs = sc.cursor ? sc.cursor.timeMs : ot.tz(`${dayStart}T00:00:00`, timeZone).valueOf()
+    let startMs = sc.cursor ? sc.cursor.timeMs : time2ms(`${dayStart}T00:00:00`, timeZone)
     let endMs = Date.now()
-    let timeFrom = fmtTime(startMs, timeZone)
+    let timeFrom = ms2time(startMs, timeZone)
 
     if (useShowLog) {
         console.log(`get ${name} ${type} metrics [${timeFrom}] -> [now] downloading...`)
@@ -132,7 +126,7 @@ let saveMetrics = async (name, type, endpoint, symbol, opt = {}) => {
     let failed = []
     if (!d.complete) {
         logMetricsFail(symbol, d.fail)
-        failed.push({ ts: fmtTime(d.fail.startTime, timeZone), te: fmtTime(endMs, timeZone), kind: d.fail.kind, httpStatus: d.fail.httpStatus, code: d.fail.code, attempts: d.fail.attempts, day: d.fail.day })
+        failed.push({ ts: ms2time(d.fail.startTime, timeZone), te: ms2time(endMs, timeZone), kind: d.fail.kind, httpStatus: d.fail.httpStatus, code: d.fail.code, attempts: d.fail.attempts, day: d.fail.day })
     }
     else if (d.days > 0 && d.files === 0) {
         logNoFile(symbol, d)
@@ -141,7 +135,7 @@ let saveMetrics = async (name, type, endpoint, symbol, opt = {}) => {
     //w, 依月併入(寫檔失敗即不再寫其後之月)並刪除已確定無資料之不合格月檔(見monthStore.mjs之saveMonthRows)
     let w = saveMonthRows(fd, d.rows, timeZone, METRICS_STORE, sc, startMs, d.complete)
     if (w.saveError) {
-        failed.push({ ts: fmtTime(w.saveErrorMs, timeZone), te: fmtTime(endMs, timeZone), kind: 'saveError', httpStatus: null, code: null, attempts: 0, day: null })
+        failed.push({ ts: ms2time(w.saveErrorMs, timeZone), te: ms2time(endMs, timeZone), kind: 'saveError', httpStatus: null, code: null, attempts: 0, day: null })
     }
 
     let complete = d.complete && !w.saveError
@@ -152,7 +146,7 @@ let saveMetrics = async (name, type, endpoint, symbol, opt = {}) => {
     let r = {
         fd,
         timeFrom,
-        timeLast: w.lastMs === null ? undefined : fmtTime(w.lastMs, timeZone),
+        timeLast: w.lastMs === null ? undefined : ms2time(w.lastMs, timeZone),
         added: w.added,
         segments: w.segments,
         complete,

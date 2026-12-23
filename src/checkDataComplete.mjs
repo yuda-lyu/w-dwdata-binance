@@ -1,6 +1,3 @@
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
@@ -11,16 +8,14 @@ import isestr from 'wsemi/src/isestr.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { checkZoneName } from './intervals.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { time2ms } from './timeZone.mjs'
 
 
 /**
  * 判斷分段檔內容是否完整，供saveData決定是否重抓。
  * 完整須同時滿足：有內容、末列可解析(開始與結束時間為存在之日期時刻'YYYY-MM-DDTHH:mm:ss')、筆數等於分段應有筆數、檔案修改時間不早於末列名目收棒時刻加寬限。
  * 末列名目收棒時刻為末列開始時間加每筆時長，不採用檔內結束時間欄，因幣安於停機時段之歷史K線結束時間本即早於名目收棒。
+ * 時區有日光節約時間而末列開始時間落在秋季重複之時段者取較晚者(不提早判為已收棒)。
  * 檔案修改時間由saveData於寫檔後設為送出請求前之時刻，作為資料擷取時刻之保守下界；幣安於名目收棒後仍可能短暫回傳非定稿值，故須再加寬限。
  *
  * @function checkDataComplete
@@ -124,8 +119,8 @@ let checkDataComplete = (c, opt = {}) => {
         }
     }
 
-    //tClose, 末列名目收棒時刻
-    let tClose = ot.tz(timeStart, timeZone).valueOf() + dataSec * 1000
+    //tClose, 末列名目收棒時刻(出現兩次之時刻取較晚者, 不提早判為已收棒)
+    let tClose = time2ms(timeStart, timeZone, 'later') + dataSec * 1000
 
     //check, 擷取時刻須不早於名目收棒加寬限
     if (mtimeMs < tClose + timeGrace) {

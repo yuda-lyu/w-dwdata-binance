@@ -8,7 +8,7 @@ import timers from '../src/timers.mjs'
 import { getIntervalPlan } from '../src/intervals.mjs'
 
 
-//規格: sgud/rule/rulebook.md W36(資料夾之判定與建立)、W37(分段檔與合併檔之原子寫入與寫檔失敗)、W4(下載之回應須為合格之列)、W38(輸入之時間須為存在之日期時刻)
+//規格: sgud/rule/rulebook.md W36(資料夾之判定與建立)、W37(分段檔與合併檔之原子寫入與寫檔失敗)、W4(下載之回應須為合格之列)、W38(輸入之時間須為存在之日期時刻)、W42(分段檔寫入失敗之訊息)
 //全程只連本機假交易所(listen(0)), 重試與節制之等待由 timers.sleep 注入(不真的等待); 暫存於 test/_tmp/api-saveDataWrite/(測試後先拆連結再刪除)
 
 let fdRoot = path.resolve('./test/_tmp/api-saveDataWrite')
@@ -188,9 +188,8 @@ describe('api-saveDataWrite', function() {
         assert.deepStrictEqual(reqs.map((q) => q.startTime), [segStart(2), segStart(1), segStart(0)], '其餘分段照常請求')
         assert.deepStrictEqual(csvs(fd).filter((n) => fs.statSync(path.join(fd, n)).isFile()), [`${tagOf(0)}.csv`, `${tagOf(2)}.csv`], '已寫成之分段保留')
         assert.ok(fs.statSync(path.join(fd, `${tagOf(1)}.csv`)).isDirectory(), '占用之資料夾不被動')
-        assert.strictEqual(logs.filter((v) => v.indexOf('can not save file for') >= 0).length, 1)
-        //log之內容: 名稱、類型、該段起訖(UTC字串)與固定訊息、錯誤碼(此情形無), 不帶路徑
-        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file for') >= 0), [`can not save file for BTC price [${fmt(segStart(1))}] -> [${fmt(segStart(2) - 1000)}] ${SAVE_MSG} undefined`])
+        //W42: log之內容為檔案名稱之相對部分與錯誤類別(此情形無錯誤碼), 不帶根資料夾之路徑
+        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file') >= 0), [`can not save file BTC/price/4hr/${tagOf(1)}.csv (Error)`])
         assert.deepStrictEqual(others(fd), [], '不留暫存檔')
         //解除後補齊
         fs.rmdirSync(path.join(fd, `${tagOf(1)}.csv`))
@@ -214,14 +213,18 @@ describe('api-saveDataWrite', function() {
             }
             return rename0(a, b)
         }
+        let logs = []
         try {
-            await quiet(async () => {
+            await quiet(async (lg) => {
+                logs = lg
                 await assert.rejects(saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw4')), (err) => err.message === SAVE_MSG && err.code === 'EBUSY' && !err.message.includes(fd))
             })
         }
         finally {
             fs.renameSync = rename0
         }
+        //W42: log之錯誤摘要含系統錯誤碼
+        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file') >= 0), [`can not save file BTC/price/4hr/${tagOf(1)}.csv (Error EBUSY)`])
         assert.strictEqual(fs.readFileSync(fp1, 'utf8'), old, '目標維持原內容')
         assert.deepStrictEqual(others(fd), [], '不留暫存檔')
         assert.deepStrictEqual(csvs(fd), [`${tagOf(0)}.csv`, `${tagOf(1)}.csv`, `${tagOf(2)}.csv`], '其餘分段已寫成')

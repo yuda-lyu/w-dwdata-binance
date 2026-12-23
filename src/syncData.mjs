@@ -1,18 +1,13 @@
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
+import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
 import saveData from './saveData.mjs'
 import { getIntervalPlan, readDayStart, readTimeZone } from './intervals.mjs'
 import { readFetchOpts } from './requestKlines.mjs'
 import { readGapOpts } from './gaps.mjs'
 import { checkPathName, readFdData } from './checkPaths.mjs'
 import { getNetReader, readTimeSyncInterval } from './opts.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time } from './timeZone.mjs'
 
 
 /**
@@ -80,14 +75,6 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
     let aggregateFrom = rd.strict('aggregateFrom', undefined, () => true, 'one of auto, none or an interval key') //值之判定由getIntervalPlan(訊息列出全部週期鍵)
     let interval = rd.strict('interval', '1m', isestr, 'a non-empty string') //週期鍵之判定由getIntervalPlan(訊息列出全部週期鍵)
 
-    //ott
-    let ott = (input) => {
-        if (input === undefined || input === null) {
-            return ot().tz(timeZone)
-        }
-        return ot.tz(input, timeZone)
-    }
-
     //check, 建立時即檢查週期鍵、取得方式與時區(無效即拋, 先於啟動任何計時器), 免得每輪皆於saveData失敗而只印錯誤
     getIntervalPlan(interval, { aggregateFrom, timeZone, dayStart })
 
@@ -115,7 +102,7 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
         }
         b = true
         if (useShowLog) {
-            console.log('syncData run...', ott().format('YYYY-MM-DDTHH:mm:ss'))
+            console.log('syncData run...', ms2time(Date.now(), timeZone))
         }
         saveData(name, type, endpoint, symbol, interval, {
             dayStart,
@@ -137,7 +124,7 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
                 // console.log('res', res)
             })
             .catch((err) => {
-                console.log('err', err)
+                console.log(`can not sync k-data for symbol[${symbol}] ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
             })
             .finally(() => {
                 b = false

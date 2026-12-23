@@ -1,6 +1,3 @@
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import map from 'lodash-es/map.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
@@ -10,10 +7,7 @@ import timers from './timers.mjs'
 import { requestRows } from './requestKlines.mjs'
 import { reDec, reRateType, rateTypeOf, fundingKey, checkStr, checkEndpoint, checkTime, checkTimeMs, readTimeZone, readRunOpts } from './fundingCommon.mjs'
 import { getNetReader } from './opts.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time, time2ms } from './timeZone.mjs'
 
 
 /**
@@ -219,7 +213,7 @@ let logFundingFail = (symbol, fail) => {
 let toFundingRecord = (v, timeZone) => {
     let mp = v.markPrice
     return {
-        time: ot.tz(v.fundingTime, timeZone).format('YYYY-MM-DDTHH:mm:ss'),
+        time: ms2time(v.fundingTime, timeZone),
         timeMs: v.fundingTime,
         rate: Number(v.fundingRate),
         rateText: v.fundingRate,
@@ -238,7 +232,7 @@ let toFundingRecord = (v, timeZone) => {
  *
  * @async
  * @function downloadFunding
- * @param {String} endpoint - 資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'
+ * @param {String} endpoint - 完整之 http:// 或 https:// 網址(不含空白與控制字元，不代為去除)：資金費率端點，例如 'https://fapi.binance.com/fapi/v1/fundingRate'
  * @param {String} symbol - 交易對，例如 'BTCUSDT'
  * @param {String} timeStart - 開始時間，格式為 'YYYY-MM-DDTHH:mm:ss'(依opt.timeZone，須為存在之日期與時刻，不早於1970-01-01T00:00:00Z)
  * @param {String} timeEnd - 結束時間，格式同timeStart(含該秒)，不得早於timeStart
@@ -297,9 +291,9 @@ let downloadFundingDetail = async (endpoint, symbol, timeStart, timeEnd, opt = {
     let timeZone = readTimeZone(rd)
 
     //startMs, endMs, 換算判定(早於1970-01-01T00:00:00Z即拒, 先於任何連網); timeEnd含該秒
-    let startMs = ot.tz(timeStart, timeZone).valueOf()
+    let startMs = time2ms(timeStart, timeZone)
     checkTimeMs(startMs, 'timeStart')
-    let endMs = ot.tz(timeEnd, timeZone).valueOf()
+    let endMs = time2ms(timeEnd, timeZone)
     checkTimeMs(endMs, 'timeEnd')
     endMs += 999
     if (endMs < startMs) {

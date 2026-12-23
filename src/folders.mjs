@@ -1,3 +1,4 @@
+import path from 'path'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
@@ -31,5 +32,18 @@ let ensureFolder = (fd) => {
 }
 
 
-export { isFolder, ensureFolder }
+/**
+ * 印出訊息所用之檔案名稱(內部使用)：'<name>/<type>/<資料夾名>/<檔名>'，不含根資料夾之路徑。分段檔、缺根紀錄檔、月檔之資料夾恰於根資料夾下三層，故取資料夾路徑之末三段。
+ *
+ * @function nameOf
+ * @param {String} fd - 檔案所在資料夾之絕對路徑(path.resolve所得)
+ * @param {String} fn - 檔名
+ * @returns {String} 回傳以'/'分隔之相對名稱
+ */
+let nameOf = (fd, fn) => {
+    return [...fd.split(path.sep).slice(-3), fn].join('/')
+}
+
+
+export { isFolder, ensureFolder, nameOf }
 export default ensureFolder

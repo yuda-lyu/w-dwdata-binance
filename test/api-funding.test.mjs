@@ -544,6 +544,23 @@ describe('api-funding', function() {
         assert.deepStrictEqual([r, reqs.map((q) => [q.startTime, q.endTime])], [[], [[1, 999]]])
     })
 
+    it('F7c 端點格式不正(前置空白、缺//、三個/、路徑含空白、尾端換行)者各函數皆拒而不請求; 正常寫法(大寫協定、帳密、查詢字串)照送', async function() {
+        //W22: 端點須為完整之http或https網址, 建構URL時會被改寫之寫法不收
+        let msg = 'invalid endpoint: must be an http or https URL'
+        let fdData = path.join(fdRoot, 'f7c')
+        for (let v of [` http://127.0.0.1:${port}/fapi/v1/fundingRate`, `http:127.0.0.1:${port}/fapi/v1/fundingRate`, `http:///127.0.0.1:${port}/fapi/v1/fundingRate`, `http://127.0.0.1:${port}/x y`, `http://127.0.0.1:${port}/fapi/v1/fundingRate\n`]) {
+            await assert.rejects(downloadFunding(v, 'TESTUSDT', '2020-01-02T00:00:00', '2020-01-02T00:00:00', {}), (e) => e.message === msg, JSON.stringify(v))
+            await assert.rejects(saveFunding('BTC', 'funding', v, 'TESTUSDT', { fdData }), (e) => e.message === msg, JSON.stringify(v))
+            assert.throws(() => syncFunding('BTC', 'funding', v, 'TESTUSDT', { fdData }), (e) => e.message === msg, JSON.stringify(v))
+        }
+        assert.deepStrictEqual([reqs.length, fs.existsSync(fdData)], [0, false])
+        let goods = [ep(), `HTTP://127.0.0.1:${port}/fapi/v1/fundingRate`, `http://user:pw@127.0.0.1:${port}/fapi/v1/fundingRate`, `${ep()}?a=1#frag`]
+        for (let v of goods) {
+            assert.deepStrictEqual(await downloadFunding(v, 'TESTUSDT', '2020-01-02T00:00:00', '2020-01-02T00:00:00', {}), [recOf(REG[2], 480)], v)
+        }
+        assert.strictEqual(reqs.length, goods.length)
+    })
+
     it('F7b 執行參數無效改用預設而不reject; opt.debug 時警告(不含傳入之值); 網址中之帳密與權杖不出現於任何log與拒絕值', async function() {
         //W22: K3與opt.debug; 診斷輸出與遮罩: 不回顯網址中之秘密值
         getOptReader.resetWarned()
@@ -862,7 +879,8 @@ describe('api-funding', function() {
         assert.deepStrictEqual(r.segments, [])
         let feb1 = SERIES.find((v) => isoIn(v.fundingTime, 480) >= '2020-02')
         assert.deepStrictEqual(r.failed, [{ ts: isoIn(feb1.fundingTime, 480), te: isoIn(startNow, 480), kind: 'saveError', httpStatus: null, code: null, attempts: 0, page: null }])
-        assert.ok(logs.some((v) => v.startsWith('can not save file')), '印出寫檔失敗')
+        //W42: 印出寫檔失敗(月檔名稱不含根資料夾之路徑)
+        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not save file')), ['can not save file BTC/funding/fundingRate/20200201000000.csv (Error)'])
         assert.strictEqual(fs.existsSync(path.join(fd, '20200301000000.csv')), false, '其後之月不寫')
         assert.deepStrictEqual(fs.readdirSync(fd).filter((n) => n.endsWith('.tmp')), [], '不留暫存檔')
         fs.rmSync(path.join(fd, '20200201000000.csv'), { recursive: true })
@@ -875,7 +893,7 @@ describe('api-funding', function() {
         logs = []
         r = await quiet(() => saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData }))
         assert.strictEqual(r.complete, true)
-        assert.ok(logs.some((v) => v.startsWith('can not remove file')), '印出刪除失敗')
+        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not remove file')), ['can not remove file BTC/funding/fundingRate/20200501000000.csv (Error)'])
     })
 
     it('F13 無資料(上市前): 不建資料夾、不寫檔, added 0 且 complete 為 true', async function() {

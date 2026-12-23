@@ -4,6 +4,7 @@ import isarr from 'wsemi/src/isarr.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import timers from './timers.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import parseRetryAfter from './retryAfter.mjs'
 
 
 //FETCH_OPTS, 請求之選項: [名稱, 預設, iseint之範圍, 種類描述(opt.debug警告用)]; 計時毫秒用'timer'(上限2147483647, 超過時setTimeout會改以1毫秒觸發), 次數用'count'
@@ -148,28 +149,6 @@ let requestOnce = async (endpoint, params, timeRequest, body) => {
 }
 
 
-//parseRetryAfter, Retry-After標頭(秒數或HTTP日期)轉為毫秒, 無或無法解析時為null
-let parseRetryAfter = (response) => {
-    let v = response.headers.get('retry-after')
-    if (v === null) {
-        return null
-    }
-    v = v.trim()
-    let m = v.match(/^(\d+|.*?GMT)\s*,/) //重複之標頭由Headers以', '串接, 取第一個
-    if (m) {
-        v = m[1]
-    }
-    if (/^\d+$/.test(v)) {
-        return Number(v) * 1000
-    }
-    let t = Date.parse(v)
-    if (Number.isNaN(t)) {
-        return null
-    }
-    return Math.max(0, t - Date.now())
-}
-
-
 /**
  * K線端點之2xx回應是否合格：回應為陣列且各列皆為陣列(含空陣列)。classifyResult未給isData時之預設。
  *
@@ -187,7 +166,7 @@ let isKlineData = (data) => isarr(data) && !some(data, (v) => !isarr(v))
  * @function classifyResult
  * @param {Object} rr - requestOnce之回傳{ response, err, aborted }，response為{ status, headers(Headers，讀Retry-After), data, url }，err為{ code }
  * @param {Function} [isData=isKlineData] - 判定2xx回應之內容是否合格之函數(data) => Boolean，未給時為K線之形狀(isKlineData)；資金費率等物件之陣列之端點另給其判定函數
- * @returns {Object} 回傳物件 { kind, httpStatus, code, retryAfter, retry }，code為交易所錯誤回應之數字代碼(無則null)，retryAfter為Retry-After之毫秒數(無則null)，retry為是否重試
+ * @returns {Object} 回傳物件 { kind, httpStatus, code, retryAfter, retry }，code為交易所錯誤回應之數字代碼(無則null)，retryAfter為Retry-After之毫秒數(無、不合文法或日期不存在則null)，retry為是否重試
  */
 let classifyResult = (rr, isData = isKlineData) => {
     if (rr.err) {
@@ -217,7 +196,7 @@ let classifyResult = (rr, isData = isKlineData) => {
     if (!Number.isSafeInteger(code)) {
         code = null
     }
-    let retryAfter = parseRetryAfter(response)
+    let retryAfter = parseRetryAfter(response.headers.get('retry-after')) //重複之標頭由Headers以', '串接, 只看第一項
     if (s === 429) {
         return { kind: 'rateLimited', httpStatus: s, code, retryAfter, retry: true }
     }

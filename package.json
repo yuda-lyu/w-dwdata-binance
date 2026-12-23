@@ -1,6 +1,6 @@
 {
   "name": "w-dwdata-binance",
-  "version": "1.0.107",
+  "version": "1.0.108",
   "description": "幣安行情(K線、資金費率、持倉量與多空比)之下載、同步與週期彙整工具",
   "main": "dist/w-dwdata-binance.umd.js",
   "dependencies": {

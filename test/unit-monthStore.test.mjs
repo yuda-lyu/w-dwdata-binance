@@ -1,6 +1,7 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
+import { format } from 'util'
 import * as ms from '../src/monthStore.mjs'
 import * as sf from '../src/saveFunding.mjs'
 import * as sm from '../src/saveMetrics.mjs'
@@ -43,16 +44,22 @@ let setup = (side, name) => {
     return { fd, sc, febRows }
 }
 
-let quiet = (f) => {
+//capture, 執行並收集console.log實際印出之各則文字(Error含堆疊); 回傳 { r(f之回傳), outs }
+let capture = (f) => {
     let log = console.log
-    console.log = () => {}
+    let outs = []
+    console.log = (...a) => {
+        outs.push(format(...a))
+    }
     try {
-        return f()
+        return { r: f(), outs }
     }
     finally {
         console.log = log
     }
 }
+
+let quiet = (f) => capture(f).r
 
 
 describe('unit-monthStore', function() {
@@ -107,7 +114,9 @@ describe('unit-monthStore', function() {
             fs.mkdirSync(path.join(fd, `${FEB}.csv`), { recursive: true }) //2月檔之路徑為資料夾
             let rows = [side.newOf(t('2024-02-05T00:00:00'), 1), side.newOf(t('2024-03-05T00:00:00'), 2)]
             let sc = ms.scanMonths(fd, TZ, store)
-            let w = quiet(() => ms.saveMonthRows(fd, rows, TZ, store, sc, t('2024-02-01T00:00:00'), true))
+            let { r: w, outs } = capture(() => ms.saveMonthRows(fd, rows, TZ, store, sc, t('2024-02-01T00:00:00'), true))
+            //W42: 固定前綴、月檔名稱(不含根資料夾之路徑)與錯誤類別, 不印原始訊息與堆疊(本例之錯誤無代碼; 有代碼者見MS12)
+            assert.deepStrictEqual(outs, [`can not save file unit-monthStore/${side.label}/ms4/${FEB}.csv (Error)`])
             assert.deepStrictEqual([w.saveError, w.saveErrorMs, w.segments, fs.existsSync(path.join(fd, `${MAR}.csv`))], [true, t('2024-02-05T00:00:00'), [], false])
             fs.rmSync(path.join(fd, `${FEB}.csv`), { recursive: true })
             fs.writeFileSync(path.join(fd, `${FEB}.csv`), 'garbage', 'utf8')
@@ -181,21 +190,11 @@ describe('unit-monthStore', function() {
                 //每次皆占用: 用盡後保留, 不拋
                 let b = setup(side, 'ms11b')
                 busy(1000)
-                let logs = []
-                let log = console.log
-                console.log = (...args) => {
-                    logs.push(args.map((v) => (v instanceof Error ? v.message : String(v))).join(' '))
-                }
-                try {
-                    ms.saveMonthRows(b.fd, [b.febRows[2]], TZ, store, b.sc, store.msOfNew(b.febRows[2]), true)
-                }
-                finally {
-                    console.log = log
-                }
+                let { outs } = capture(() => ms.saveMonthRows(b.fd, [b.febRows[2]], TZ, store, b.sc, store.msOfNew(b.febRows[2]), true))
                 assert.strictEqual(fs.readFileSync(path.join(b.fd, `${MAR}.csv`), 'utf8'), 'garbage', '用盡後保留')
                 assert.ok(calls >= 2, `重試過: ${calls}`)
-                assert.strictEqual(logs.filter((v) => v.indexOf('can not remove file') >= 0).length, 1)
-                assert.ok(logs.some((v) => v.indexOf('failed to remove the month file') >= 0), '固定訊息')
+                //W42: 固定前綴、月檔名稱(不含根資料夾之路徑)與錯誤類別、代碼, 不印原始訊息與堆疊
+                assert.deepStrictEqual(outs, [`can not remove file unit-monthStore/${side.label}/ms11b/${MAR}.csv (Error EBUSY)`])
             }
             finally {
                 fs.unlinkSync = unlink0
@@ -230,6 +229,11 @@ describe('unit-monthStore', function() {
                 let add2 = side.newOf(t('2024-02-21T00:00:00'), 10)
                 assert.throws(() => ms.mergeMonth(fd, FEB, [add2], TZ, store), (err) => err.message === 'failed to write the month file' && err.code === 'EBUSY' && !err.message.includes(fd))
                 assert.strictEqual(fs.readFileSync(fp, 'utf8'), after, '目標維持原內容')
+                //W42: saveMonthRows印固定前綴、月檔名稱(不含根資料夾之路徑)與錯誤類別、代碼, 不印原始訊息與堆疊
+                busy(1000)
+                let { r: w, outs } = capture(() => ms.saveMonthRows(fd, [add2], TZ, store, { cursor: null, invalidNewer: [] }, t('2024-02-01T00:00:00'), true))
+                assert.deepStrictEqual([w.saveError, outs], [true, [`can not save file unit-monthStore/${side.label}/ms12/${FEB}.csv (Error EBUSY)`]])
+                assert.strictEqual(fs.readFileSync(fp, 'utf8'), after)
                 assert.deepStrictEqual(fs.readdirSync(fd).filter((n) => !/^\d{14}\.csv$/.test(n)), [], '不留暫存檔')
                 assert.notStrictEqual(before, after)
             }
@@ -271,17 +275,14 @@ describe('unit-monthStore', function() {
 
     it('MS6 monthBounds與parseMonthFile: 年份未滿1000之月檔名亦得有限之起訖, 其月之外之列使該檔不合格', function() {
         //W19、W29: 毫秒皆在該月之內; 第846項: 改用addMonth後次月一律為4位年份'YYYY-MM'(舊版以未補零之年份組字串, 起訖得NaN而不檢查該月)
-        //nominal, 該年月1日00:00(UTC); 古年份之dayjs時區解析與主機時區之歷史偏移有關, 故只要求相差不到一日
+        //nominal, 該年月1日00:00(UTC)
         let nominal = (y, m) => new Date(0).setUTCFullYear(y, m - 1, 1)
-        for (let [tag, next, y, m] of [['01000101000000', '01000201000000', 100, 1], ['05001201000000', '05010101000000', 500, 12], ['09991101000000', '09991201000000', 999, 11]]) {
+        for (let [tag, next, y, m] of [['00500101000000', '00500201000000', 50, 1], ['01000101000000', '01000201000000', 100, 1], ['05001201000000', '05010101000000', 500, 12], ['09991101000000', '09991201000000', 999, 11]]) {
             let a = ms.monthBounds(tag, TZ)
             let b = ms.monthBounds(next, TZ)
-            assert.ok(Math.abs(a.startMs - nominal(y, m)) < 86400000 && Math.abs(a.endMs - nominal(y, m + 1)) < 86400000, `${tag} 起訖為該月: ${a.startMs} ${a.endMs}`)
+            assert.deepStrictEqual(a, { startMs: nominal(y, m), endMs: nominal(y, m + 1) }, `${tag} 起訖為該月(W41: 年份0000~0099不對映為1900~1999)`)
             assert.strictEqual(a.endMs, b.startMs, `${tag} 與次月相接`)
         }
-        //年份0000~0099: dayjs之時區解析解為1900~1999(同fundingCommon之checkTime所記), 起訖有限且有序
-        let c = ms.monthBounds('00500101000000', TZ)
-        assert.deepStrictEqual(c, { startMs: t('1950-01-01T00:00:00'), endMs: t('1950-02-01T00:00:00') })
         let side = SIDES[1] //metrics
         let store = side.store()
         let fd = path.join(fdRoot, side.label, 'ms6')
@@ -305,8 +306,8 @@ describe('unit-monthStore', function() {
         assert.strictEqual(a.startMs, t('9999-12-01T00:00:00'))
         assert.ok(Number.isNaN(a.endMs), String(a.endMs))
         assert.deepStrictEqual(ms.monthBounds('99991101000000', TZ), { startMs: t('9999-11-01T00:00:00'), endMs: t('9999-12-01T00:00:00') })
-        //無效之月(月檔名之正則不收, 公開入口不可達): 無次月, 訖為NaN(舊版自寫之加法照算為下一年之1月)
-        assert.ok(Number.isNaN(ms.monthBounds('20241301000000', TZ).endMs))
+        //無效之月(月檔名之正則不收, 公開入口不可達): 起訖皆為NaN(W41: 不存在之日期不進位為其他日期)
+        assert.deepStrictEqual(ms.monthBounds('20241301000000', TZ), { startMs: NaN, endMs: NaN })
     })
 
     it('MS8 parseMonthFile: 中間列之時間字串為不存在之日期時刻者整檔不合格', function() {

@@ -1,18 +1,12 @@
 import path from 'path'
-import ot from 'dayjs'
-import utc from 'dayjs/plugin/utc.js'
-import timezone from 'dayjs/plugin/timezone.js'
 import size from 'lodash-es/size.js'
 import isestr from 'wsemi/src/isestr.mjs'
 import { fetchFundingRows, getFundingHooks, logFundingFail } from './downloadFunding.mjs'
 import { reDec, reRateType, fundingKey, checkStr, checkEndpoint, readTimeZone, readDayStart, readRunOpts } from './fundingCommon.mjs'
-import { fmtTime, monthTagOf, monthBounds, parseMonthFile, listMonthTags, scanMonths, saveMonthRows, readMonthRows } from './monthStore.mjs'
+import { monthTagOf, monthBounds, parseMonthFile, listMonthTags, scanMonths, saveMonthRows, readMonthRows } from './monthStore.mjs'
 import { getReader, getNetReader } from './opts.mjs'
 import { checkPathRoot, checkPathName, readFdData } from './checkPaths.mjs'
-
-
-ot.extend(utc)
-ot.extend(timezone)
+import { ms2time, time2ms } from './timeZone.mjs'
 
 
 //FUNDING_FOLDER, 資金費率之資料夾名(位於<fdData>/<name>/<type>/之下): 不是週期鍵、亦非合併之資料夾名(皆以週期鍵起首), 故與K線之各資料夾不共用(W8), 即使type相同
@@ -32,7 +26,7 @@ let FUNDING_FOLDER = 'fundingRate'
 let formatFundingLine = (v, timeZone) => {
     let mp = isestr(v.markPrice) ? v.markPrice : ''
     let rt = isestr(v.rateType) ? v.rateType : ''
-    return [fmtTime(v.fundingTime, timeZone), v.fundingTime, v.fundingRate, mp, rt].join(', ')
+    return [ms2time(v.fundingTime, timeZone), v.fundingTime, v.fundingRate, mp, rt].join(', ')
 }
 
 
@@ -92,7 +86,7 @@ let parseFundingFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * @function saveFunding
  * @param {String} name - 資料名稱分類，例如幣種代號(如 BTC)；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} type - 資料類型分類，例如 'funding'；儲存路徑之一段(單一資料夾名，規則同saveData)
- * @param {String} endpoint - 資金費率端點(http或https網址)，例如 'https://fapi.binance.com/fapi/v1/fundingRate'
+ * @param {String} endpoint - 完整之 http:// 或 https:// 網址(不含空白與控制字元，不代為去除)：資金費率端點，例如 'https://fapi.binance.com/fapi/v1/fundingRate'
  * @param {String} symbol - 交易對，例如 'BTCUSDT'
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadFunding
@@ -133,9 +127,9 @@ let saveFunding = async (name, type, endpoint, symbol, opt = {}) => {
 
     //sc, 續抓之起點: 合格之最新月檔之末筆時刻(含), 無則dayStart之00:00
     let sc = scanMonths(fd, timeZone, FUNDING_STORE)
-    let startMs = sc.cursor ? sc.cursor.timeMs : ot.tz(`${dayStart}T00:00:00`, timeZone).valueOf() //起點小於1者由fetchFundingRows以1送出
+    let startMs = sc.cursor ? sc.cursor.timeMs : time2ms(`${dayStart}T00:00:00`, timeZone) //起點小於1者由fetchFundingRows以1送出
     let endMs = Date.now()
-    let timeFrom = fmtTime(startMs, timeZone)
+    let timeFrom = ms2time(startMs, timeZone)
 
     if (useShowLog) {
         console.log(`get ${name} ${type} funding [${timeFrom}] -> [now] downloading...`)
@@ -146,13 +140,13 @@ let saveFunding = async (name, type, endpoint, symbol, opt = {}) => {
     let failed = []
     if (!d.complete) {
         logFundingFail(symbol, d.fail)
-        failed.push({ ts: fmtTime(d.fail.startTime, timeZone), te: fmtTime(endMs, timeZone), kind: d.fail.kind, httpStatus: d.fail.httpStatus, code: d.fail.code, attempts: d.fail.attempts, page: d.fail.page })
+        failed.push({ ts: ms2time(d.fail.startTime, timeZone), te: ms2time(endMs, timeZone), kind: d.fail.kind, httpStatus: d.fail.httpStatus, code: d.fail.code, attempts: d.fail.attempts, page: d.fail.page })
     }
 
     //w, 依月併入(寫檔失敗即不再寫其後之月)並刪除已確定無資料之不合格月檔(見monthStore.mjs之saveMonthRows)
     let w = saveMonthRows(fd, d.rows, timeZone, FUNDING_STORE, sc, startMs, d.complete)
     if (w.saveError) {
-        failed.push({ ts: fmtTime(w.saveErrorMs, timeZone), te: fmtTime(endMs, timeZone), kind: 'saveError', httpStatus: null, code: null, attempts: 0, page: null })
+        failed.push({ ts: ms2time(w.saveErrorMs, timeZone), te: ms2time(endMs, timeZone), kind: 'saveError', httpStatus: null, code: null, attempts: 0, page: null })
     }
 
     let complete = d.complete && !w.saveError
@@ -163,7 +157,7 @@ let saveFunding = async (name, type, endpoint, symbol, opt = {}) => {
     let r = {
         fd,
         timeFrom,
-        timeLast: w.lastMs === null ? undefined : fmtTime(w.lastMs, timeZone),
+        timeLast: w.lastMs === null ? undefined : ms2time(w.lastMs, timeZone),
         added: w.added,
         segments: w.segments,
         complete,
