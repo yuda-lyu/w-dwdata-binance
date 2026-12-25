@@ -9,7 +9,6 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import addHour from 'wsemi/src/addHour.mjs'
 import addSecond from 'wsemi/src/addSecond.mjs'
-import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
@@ -21,6 +20,7 @@ import { readFetchOpts } from './requestKlines.mjs'
 import { readGapOpts, gridOpens, GAP_FILE, openGapStore, applyAttempt, readCsvOpens } from './gaps.mjs'
 import { checkPathName, readFdData } from './checkPaths.mjs'
 import { ensureFolder, nameOf } from './folders.mjs'
+import { isDataFile, statDataFile, readDataFile } from './fileState.mjs'
 import { getNetReader } from './opts.mjs'
 import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
 
@@ -41,6 +41,7 @@ import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
  * name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與<>:"|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者；各平台同一判定)；opt.fdData(根資料夾)給了而無效(非字串、空字串、全為空白、含NUL、讀取拋錯；undefined與null視為未給)亦同。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值。
  * 資料夾之存在與建立一律跟進連結(目錄連結或junction指向之資料夾視為存在，不因此每次重抓)；opt.fdData指向一般檔案、或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)。
  * 寫檔：分段檔與合併檔以同夾暫存檔再改名之方式寫入(wsemi之fsWriteTextAtomic，被他行程開著等占用時有界重試，重試為同步等待，屬排程批次工具可接受之成本)，行程中途結束不會留下半份檔；寫入後再把檔案修改時間設為請求時刻。任一分段檔寫入失敗(含設定修改時間失敗)時，其餘分段仍照常處理並更新缺根紀錄，最後以固定訊息'failed to write the segment file'(設定修改時間失敗為'failed to set the modification time of the segment file'；不帶路徑，系統錯誤碼設於err.code)拒絕，不再當成成功；已寫成之分段保留，下次呼叫再補。每個寫不成之分段檔各印一行'can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'(不含根資料夾之路徑)；缺根紀錄檔寫不成者印同格式之一行，不使呼叫拒絕。
+ * 讀不到既有之檔(權限、占用、開檔數過多等；與檔案不存在分開)：一律以固定訊息拒絕(不帶路徑，系統錯誤碼設於err.code)，不當成檔案不存在而重抓覆寫，既有之檔不動，恢復可讀後之下次呼叫自行補齊。缺根紀錄檔讀不到者'failed to read the gap record file'，先於任何連網；判定某舊分段是否完整而讀不到該檔者'failed to read the state of a data file'(狀態)或'failed to read a data file'(內容)，該段與更舊之分段本次不處理(分段由新到舊處理，已寫成之較新分段保留)；下載後更新缺根紀錄而讀不到該分段檔者，該段之紀錄本次不更新(印'can not read file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)')，其餘分段照常，全部處理完後以同上之訊息拒絕；合併時讀不到基底分段檔或既有之合併檔者亦同上之訊息，不再寫合併檔(已寫成之基底分段、缺根紀錄與較早之合併檔保留)。
  * 合併之規則：開=首根之開、高=最高、低=最低、收=末根之收，量、成交額、筆數、主動買入量與額=加總(十進位精確加總，小數位數取各根之最大者)，開始時間=首根之開始時間，結束時間=末根之結束時間。某目標根之基底各根不齊(交易所缺漏)、未收棒或擷取於收棒前者不輸出，記入回傳之aggregate.missing。合併之分段以分段檔之修改時間判定是否重算(見aggregateData)，刪除合併分段檔即可強制重算。
  * 直接下載時，分段起點不在各根之對齊格點上者(例如aggregateFrom為'none'時台北之段起點為UTC 16:00，12hr與1day之格點不在此)，每段仍為該段應有筆數，段末根之收棒晚於段終點，完整與否以末根之名目收棒判定；最新分段於其首根開盤前回應為空，此時不寫檔且timeLast與timeKeep為undefined，仍在形成之根屬前一段，由前一段之不完整判定重抓更新。
  * 抓與用分開：本函數只負責抓、重試與標註，遇缺數據時怎麼用由使用端決定。每段之請求失敗時重試(見downloadData；預設3次，間隔1、3、9秒，逾時opt.timeRequest)；418(IP封鎖)、429之Retry-After超過opt.timeRetryMax或用盡重試、403(防火牆封鎖)用盡重試、或連續opt.netFailTimes(預設3)段皆為連線層失敗(連線錯誤、逾時)時，本次執行停止送出後續請求(其餘分段列入failed，attempts為0)。
@@ -288,8 +289,16 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
     //att, 本次各分段之嘗試, 於全部分段處理完後才分類(可達與否須看整次執行)並更新紀錄檔
     let att = []
 
-    //writeErr, 分段檔寫入失敗之首個錯誤(固定訊息); 不中斷其餘分段, 全部處理完並更新紀錄後拋出
-    let writeErr = null
+    //fileErr, 分段檔寫入失敗、或更新紀錄時讀不到分段檔之首個錯誤(固定訊息); 不中斷其餘分段, 全部處理完並更新紀錄後拋出
+    let fileErr = null
+
+    //keepErr, 印出某分段檔之讀寫失敗並記下首個錯誤
+    let keepErr = (act, tag, err) => {
+        console.log(`can not ${act} file ${nameOf(fd, `${tag}.csv`)} ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
+        if (fileErr === null) {
+            fileErr = err
+        }
+    }
 
     //偵測既有檔案完整者不抓, 若沒檔案或不完整就下載
     let csFin = ''
@@ -345,19 +354,22 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
             let fp = `${fd}/${tag}.csv`
             // console.log('fp', fp)
 
-            //ckComplete, 確認是否完整, 回傳不完整原因, 完整時回傳空字串; num為應有筆數(已標註缺根之根不計)
+            //ckComplete, 確認是否完整, 回傳不完整原因, 完整時回傳空字串; num為應有筆數(已標註缺根之根不計); 讀不到分段檔者拋(使本次呼叫失敗, 不得當成notExist而整段重抓覆寫), 檢查後已不存在者為'notExist'
             let ckComplete = (num = numExpect) => {
 
-                let c = fs.readFileSync(fp, 'utf8')
+                let c = readDataFile(fp)
 
-                //mtimeMs, 寫檔後已設為送出請求前之時刻, 為資料擷取時刻之保守下界
-                let mtimeMs = fs.statSync(fp).mtimeMs
+                //st, 其mtimeMs於寫檔後已設為送出請求前之時刻, 為資料擷取時刻之保守下界
+                let st = statDataFile(fp)
+                if (c === null || st === null) {
+                    return 'notExist'
+                }
 
                 //筆數不符, 或末根擷取時刻未晚於名目收棒加寬限(例如於當前時長內中斷不下載更新, 筆數雖相同但最末數據不完全), 皆視為不完整
                 let r = checkDataComplete(c, {
                     dataNum: num,
                     dataSec,
-                    mtimeMs,
+                    mtimeMs: st.mtimeMs,
                     timeGrace,
                     timeZone,
                 })
@@ -378,7 +390,7 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
                     return 'pending'
                 }
                 let num = numExpect - sm.noData
-                if (!fsIsFile(fp)) {
+                if (!isDataFile(fp)) {
                     return num === 0 && numExpect > 0 ? '' : 'notExist'
                 }
                 if (num <= 0) {
@@ -395,7 +407,7 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
             else if (gs.has(tag)) {
                 reason = ckGaps() //紀錄中有該段(暫無數據或已標註缺根)
             }
-            else if (!fsIsFile(fp)) {
+            else if (!isDataFile(fp)) {
                 reason = 'notExist' //若指定時之檔案不存在就要下載
             }
             else {
@@ -496,10 +508,7 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
                 }
             }
             catch (err) {
-                console.log(`can not save file ${nameOf(fd, `${tag}.csv`)} ${getDiagBriefErr(err, { format: 'text', nested: ['cause'] })}`)
-                if (writeErr === null) {
-                    writeErr = err
-                }
+                keepErr('save', tag, err)
                 continue
             }
 
@@ -527,7 +536,15 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
         let resp = new Set(a.opens || [])
         let lack = some(expected, (o) => !resp.has(o))
         if (gs.has(a.tag) || lack) {
-            let have = new Set([...resp, ...readCsvOpens(a.fp, timeZone)])
+            let csv = null
+            try {
+                csv = readCsvOpens(a.fp, timeZone)
+            }
+            catch (err) {
+                keepErr('read', a.tag, err) //讀不到分段檔: 該段本次不更新紀錄(既有之紀錄原樣保留, 不把既有各根登錄為缺根), 其餘分段照常
+                return
+            }
+            let have = new Set([...resp, ...csv])
             let changed = applyAttempt(gs.barsOf(a.tag), {
                 expected,
                 have,
@@ -567,9 +584,9 @@ let saveNative = async(name, type, endpoint, symbol, interval, cfg, folder, fdDa
         saveGaps()
     }
 
-    //check, 分段檔寫入失敗: 已寫成之分段與紀錄保留, 以首個錯誤(固定訊息)reject(不回傳看似成功之結果)
-    if (writeErr !== null) {
-        throw writeErr
+    //check, 分段檔寫入失敗或讀不到: 已寫成之分段與紀錄保留, 以首個錯誤(固定訊息)reject(不回傳看似成功之結果)
+    if (fileErr !== null) {
+        throw fileErr
     }
 
     //timeLast, timeKeep

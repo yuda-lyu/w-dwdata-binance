@@ -11,13 +11,14 @@ import syncData from '../src/syncData.mjs'
 import { readGaps, openGapStore } from '../src/gaps.mjs'
 import timers from '../src/timers.mjs'
 import { install, setNow, uninstall } from './tools/fakeClock.mjs'
+import { withFault, snap } from './tools/fsFault.mjs'
 
 
 ot.extend(utc)
 ot.extend(timezone)
 
 
-//規格: sgud/rule/rulebook.md W13(重試)、W14(分類與可達之判定)、W15(標註、紀錄檔、完整性、手動重置)、W16(回傳之failed、gaps、items[].reason, aggregate.missing之cause)、W42(紀錄檔寫入失敗之訊息)
+//規格: sgud/rule/rulebook.md W13(重試)、W14(分類與可達之判定)、W15(標註、紀錄檔、完整性、手動重置)、W16(回傳之failed、gaps、items[].reason, aggregate.missing之cause)、W42(紀錄檔寫入失敗之訊息)、W43(讀不到紀錄檔、分段檔、合併檔者失敗, 不當成不存在而重抓覆寫或登錄為缺根)
 //假交易所 + 假時鐘(「現在」與檔案修改時間皆為注入之時刻) + 注入之計時器(重試之等待只記錄不真的等)
 
 let H = 3600 * 1000
@@ -158,6 +159,29 @@ let spyGap = async (fp, f) => {
 
 //rangeOf, 段0之GAP一根之紀錄(範圍帶所屬分段之tag)
 let rangeOf = (o) => ({ tag: tagOf(0), from: fmt(GAP), to: fmt(GAP), n: 1, state: 'pending', validCount: 1, firstValid: iso(T0), lastValid: iso(T0), lastKind: 'missing', lastHttpStatus: 200, lastCode: null, uncounted: 0, lastUncountedKind: null, markedAt: null, ...o })
+
+//CODES, 注入之錯誤碼; MSG_*, 讀不到時之固定訊息; brief, 錯誤之訊息與錯誤碼
+let CODES = ['EPERM', 'EBUSY']
+let MSG_GAP = 'failed to read the gap record file'
+let MSG_STATE = 'failed to read the state of a data file'
+let MSG_READ = 'failed to read a data file'
+let brief = (err) => (err ? [err.message, err.code] : null)
+
+//faultRun, 於注入故障期間執行saveData一次並收集印出之檔案讀寫失敗; 回傳 { hits, r, err, outs }
+let faultRun = async (faults, f) => {
+    let outs = []
+    let log = console.log
+    console.log = (...args) => {
+        outs.push(util.format(...args))
+    }
+    try {
+        let w = await withFault(faults, f)
+        return { ...w, outs: outs.filter((v) => /^can not \w+ file/.test(v)) }
+    }
+    finally {
+        console.log = log
+    }
+}
 
 
 describe('api-saveDataGaps', function() {
@@ -990,6 +1014,215 @@ describe('api-saveDataGaps', function() {
         assert.deepStrictEqual(r.gaps.map((v) => [v.tag, v.from, v.state]), [[tagOf(0), fmt(GAP), 'pending']])
         assert.deepStrictEqual(listTree(fdOf('S24')), [`${tagOf(0)}.csv`, `${tagOf(1)}.csv`, '_gaps.json'])
         assert.strictEqual(fs.statSync(gpOf('S24')).isDirectory(), true)
+    })
+
+    it('S25 讀不到紀錄檔(狀態、大小、內容)時於任何連網之前以固定訊息 reject, 紀錄檔與分段檔不變(累計不歸零); 恢復後之下一輪接續累計', async function() {
+        //W43(W15): 當成無紀錄或不合格者, 本次之紀錄會覆寫原檔, 累計自第1次重來(無缺根時則刪除)
+        mode.drop.add(GAP)
+        await run('S25')
+        setNow(T0 + 3 * D)
+        await run('S25')
+        assert.deepStrictEqual(readGaps(fdRoot, 'S25', 'price', '4hr').map((v) => v.validCount), [2], '前提')
+        let before = snap(fdOf('S25'))
+        setNow(T0 + 6 * D)
+        for (let [fn, from] of [['lstatSync', 1], ['lstatSync', 2], ['statSync', 1], ['readFileSync', 1]]) {
+            for (let code of CODES) {
+                let w = await faultRun([{ fn, fp: gpOf('S25'), code, from, times: 1 }], () => run('S25'))
+                let id = `${fn} 第${from}次 ${code}`
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [MSG_GAP, code]], id)
+                assert.deepStrictEqual(reqs, [], `${id} 先於任何連網`)
+                assert.deepStrictEqual(snap(fdOf('S25')), before, `${id} 檔案不變`)
+            }
+        }
+        setNow(T0 + 7 * D)
+        let r = await run('S25')
+        assert.deepStrictEqual(r.gaps, [rangeOf({ state: 'nodata', validCount: 3, lastValid: iso(T0 + 7 * D), markedAt: iso(T0 + 7 * D) })], '恢復後接續累計而標註')
+    })
+
+    it('S26 紀錄須清空而讀不到紀錄檔之狀態: 印 can not save file(紀錄檔之寫入失敗不中斷), 不當成已刪除; 同一輪或下一輪恢復後即刪除', async function() {
+        //W43(W15): save 於讀不到狀態時同刪除失敗; 待寫之標記保留, 故後續之寫入會補做
+        for (let code of CODES) {
+            mode.drop.add(GAP)
+            let name = `S26${code}`
+            let msg = `can not save file ${name}/price/4hr/_gaps.json (Error ${code})`
+            setNow(T0)
+            await run(name)
+            assert.ok(fs.existsSync(gpOf(name)), '前提: 有紀錄')
+            let gap = fs.readFileSync(gpOf(name), 'utf8')
+            mode.drop.clear()
+            //取狀態之第1、2次為開啟, 第3次為重置後之寫入, 第4次為結束前之寫入
+            let w = await faultRun([{ fn: 'lstatSync', fp: gpOf(name), code, from: 3 }], () => run(name, { useResetGaps: true }))
+            assert.deepStrictEqual([w.hits, w.err, w.outs], [[2], null, [msg, msg]], '持續讀不到: 兩次寫入皆印出, 不中斷')
+            assert.strictEqual(fs.readFileSync(gpOf(name), 'utf8'), gap, '紀錄檔不變')
+            assert.strictEqual(rowsOf(fpOf(name, 0)).length, 48)
+            //下一輪: 該段仍為暫無數據而重抓, 取得後刪除紀錄
+            await run(name)
+            assert.deepStrictEqual([reqs, fs.existsSync(gpOf(name))], [[segStart(1), segStart(0)], false], '恢復後之下一輪')
+            //只失敗一次: 同一輪結束前之寫入補做刪除
+            mode.drop.add(GAP)
+            fs.rmSync(fpOf(name, 0))
+            await run(name)
+            assert.ok(fs.existsSync(gpOf(name)), '前提: 有紀錄')
+            mode.drop.clear()
+            w = await faultRun([{ fn: 'lstatSync', fp: gpOf(name), code, from: 3, times: 1 }], () => run(name, { useResetGaps: true }))
+            assert.deepStrictEqual([w.hits, w.err, w.outs, fs.existsSync(gpOf(name))], [[1], null, [msg], false], '同一輪補做')
+        }
+    })
+
+    it('S27 更新紀錄時讀不到分段檔: 該段本次不更新紀錄(既有各根不得登錄為缺根), 其餘分段之紀錄照常, 處理完後以首個錯誤 reject; 恢復後之下一輪正確', async function() {
+        //W43(W15、W37): 三段(k=-1、0、1), 舊兩段之檔各少一根而請求回503(同次有2xx陣列, 為有效觀察) ⇒ 各段應登錄一根
+        let tagP = '20260117000000'
+        let ds = { dayStart: '2026-01-17' }
+        for (let [fn, msg] of [['lstatSync', MSG_STATE], ['readFileSync', MSG_READ]]) {
+            for (let code of CODES) {
+                let id = `${fn} ${code}`
+                let name = `S27${fn}${code}`
+                resetMode()
+                setNow(T0)
+                await run(name, ds)
+                let fpP = `${fdOf(name)}/${tagP}.csv`
+                let mt = new Date(T0)
+                for (let fp of [fpP, fpOf(name, 0)]) {
+                    let rows = rowsOf(fp)
+                    assert.strictEqual(rows.length, 48, '前提')
+                    rows.splice(10, 1)
+                    fs.writeFileSync(fp, rows.join('\n'), 'utf8')
+                    fs.utimesSync(fp, mt, mt)
+                }
+                let before = snap(fdOf(name))
+                mode.fail.set(segStart(0), { status: 503 })
+                mode.fail.set(segStart(-1), { status: 503 })
+                //第1次為判定是否須下載, 第2次為更新紀錄
+                let w = await faultRun([{ fn, fp: fpOf(name, 0), code, from: 2, times: 1 }], () => run(name, ds))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], id)
+                assert.deepStrictEqual(w.outs, [`can not read file ${name}/price/4hr/${tagOf(0)}.csv (Error ${code})`], id)
+                assert.deepStrictEqual(readGaps(fdRoot, name, 'price', '4hr').map((v) => [v.tag, v.n]), [[tagP, 1]], `${id} 該段不登錄, 較舊之段照常登錄`)
+                let after = snap(fdOf(name))
+                for (let n of [`${tagP}.csv`, `${tagOf(0)}.csv`]) {
+                    assert.strictEqual(after[n], before[n], `${id} ${n} 不變`)
+                }
+                //恢復後之下一輪: 該段只登錄真正缺之一根
+                await run(name, ds)
+                assert.deepStrictEqual(readGaps(fdRoot, name, 'price', '4hr').map((v) => [v.tag, v.from, v.n, v.validCount]), [[tagP, fmt(segStart(-1) + 10 * iv), 1, 2], [tagOf(0), fmt(GAP), 1, 1]], `${id} 恢復後`)
+            }
+        }
+    })
+
+    it('S27b 多個分段檔讀不到時以首個錯誤 reject, 各印一行; 寫檔失敗在前者以寫檔之錯誤 reject', async function() {
+        //W43、W37: 首個錯誤; 其餘只印出
+        let ds = { dayStart: '2026-01-17' }
+        await run('S27b', ds)
+        let fpP = `${fdOf('S27b')}/20260117000000.csv`
+        for (let fp of [fpP, fpOf('S27b', 0)]) {
+            fs.writeFileSync(fp, rowsOf(fp).slice(1).join('\n'), 'utf8')
+        }
+        mode.fail.set(segStart(0), { status: 503 })
+        mode.fail.set(segStart(-1), { status: 503 })
+        let line = (act, tag, code) => `can not ${act} file S27b/price/4hr/${tag}.csv (Error ${code})`
+        let w = await faultRun([{ fn: 'readFileSync', fp: fpOf('S27b', 0), code: 'EPERM', from: 2 }, { fn: 'lstatSync', fp: fpP, code: 'EBUSY', from: 2 }], () => run('S27b', ds))
+        assert.deepStrictEqual([w.hits, brief(w.err), w.outs], [[1, 1], [MSG_READ, 'EPERM'], [line('read', tagOf(0), 'EPERM'), line('read', '20260117000000', 'EBUSY')]])
+        assert.strictEqual(fs.existsSync(gpOf('S27b')), false, '兩段皆不登錄')
+        //最新段寫檔失敗(其路徑為資料夾), 其後更新紀錄時又讀不到舊段
+        fs.rmSync(fpOf('S27b', 1))
+        fs.mkdirSync(fpOf('S27b', 1))
+        w = await faultRun([{ fn: 'readFileSync', fp: fpOf('S27b', 0), code: 'EPERM', from: 2 }], () => run('S27b', ds))
+        assert.deepStrictEqual([w.hits, w.err.message, w.outs], [[1], 'failed to write the segment file', [`can not save file S27b/price/4hr/${tagOf(1)}.csv (Error)`, line('read', tagOf(0), 'EPERM')]])
+    })
+
+    it('S28 判定是否須下載時讀不到舊分段檔之狀態: 以固定訊息 reject, 該段不請求、不覆寫(不得當成 notExist 而整段重抓); 恢復後不重抓', async function() {
+        //W43: 交易所對該段現只回傳部分之根(例: 歷史資料已不全)時, 重抓即以較少之根覆寫
+        await run('S28')
+        assert.strictEqual(rowsOf(fpOf('S28', 0)).length, 48, '前提')
+        let old = snap(fdOf('S28'))[`${tagOf(0)}.csv`]
+        for (let i = 0; i < 20; i++) {
+            mode.drop.add(S0 + i * iv)
+        }
+        for (let code of CODES) {
+            for (let times of [1, Infinity]) {
+                let w = await faultRun([{ fn: 'lstatSync', fp: fpOf('S28', 0), code, times }], () => run('S28'))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [MSG_STATE, code]], code)
+                //由新到舊逐段判定與下載, 故較新之最新段已先請求; 讀不到之分段不請求
+                assert.deepStrictEqual(reqs, [segStart(1)], code)
+                assert.strictEqual(snap(fdOf('S28'))[`${tagOf(0)}.csv`], old, `${code} 該段不變`)
+                assert.strictEqual(fs.existsSync(gpOf('S28')), false, code)
+            }
+        }
+        let r = await run('S28')
+        assert.deepStrictEqual([r.items.map((v) => v.reason), reqs], [['latest'], [segStart(1)]], '恢復後: 該段完整, 不重抓')
+        assert.strictEqual(rowsOf(fpOf('S28', 0)).length, 48)
+        //對照: 檔案確實不存在者為 notExist 而下載
+        fs.rmSync(fpOf('S28', 0))
+        r = await run('S28')
+        assert.deepStrictEqual([r.items.map((v) => v.reason), reqs, rowsOf(fpOf('S28', 0)).length], [['latest', 'notExist'], [segStart(1), segStart(0)], 28])
+    })
+
+    it('S29 判定完整時讀不到舊分段檔之內容或修改時間: 以固定訊息 reject(不帶路徑), 該段不請求、不變; 判定後被他行程刪除者為 notExist 而下載', async function() {
+        //W43: 讀不到與不存在分開
+        await run('S29')
+        let old = snap(fdOf('S29'))[`${tagOf(0)}.csv`]
+        for (let [fn, msg] of [['readFileSync', MSG_READ], ['statSync', MSG_STATE]]) {
+            for (let code of CODES) {
+                let w = await faultRun([{ fn, fp: fpOf('S29', 0), code }], () => run('S29'))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], `${fn} ${code}`)
+                assert.deepStrictEqual(reqs, [segStart(1)], `${fn} ${code}`)
+                assert.strictEqual(snap(fdOf('S29'))[`${tagOf(0)}.csv`], old, `${fn} ${code}`)
+            }
+            let w = await faultRun([{ fn, fp: fpOf('S29', 0), code: 'ENOENT', times: 1 }], () => run('S29'))
+            assert.deepStrictEqual([w.hits, w.err, w.r.items.map((v) => v.reason), reqs], [[1], null, ['latest', 'notExist'], [segStart(1), segStart(0)]], fn)
+        }
+        let r = await run('S29')
+        assert.deepStrictEqual(r.items.map((v) => v.reason), ['latest'])
+    })
+
+    it('S30 該段有已標註缺根之紀錄而讀不到分段檔(狀態、內容、修改時間): 以固定訊息 reject, 該段不請求、紀錄與分段檔不變; 恢復後不重抓', async function() {
+        //W43(W15): 紀錄中有該段者之判定(ckGaps)另為一站
+        mode.drop.add(GAP)
+        await run('S30', { noDataTimes: 1, timeNoData: 0 })
+        assert.strictEqual(rowsOf(fpOf('S30', 0)).length, 47, '前提')
+        for (let i = 0; i < 20; i++) {
+            mode.drop.add(S0 + i * iv)
+        }
+        let pick = () => {
+            let s = snap(fdOf('S30'))
+            return [s[`${tagOf(0)}.csv`], s['_gaps.json']]
+        }
+        let old = pick()
+        for (let [fn, msg] of [['lstatSync', MSG_STATE], ['readFileSync', MSG_READ], ['statSync', MSG_STATE]]) {
+            for (let code of CODES) {
+                let w = await faultRun([{ fn, fp: fpOf('S30', 0), code, times: 1 }], () => run('S30'))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], `${fn} ${code}`)
+                assert.deepStrictEqual([reqs, pick()], [[segStart(1)], old], `${fn} ${code}`)
+            }
+        }
+        let r = await run('S30')
+        assert.deepStrictEqual([r.items.map((v) => v.reason), reqs, pick()], [['latest'], [segStart(1)], old], '恢復後')
+    })
+
+    it('S31 合併時讀不到基底分段檔: 以固定訊息 reject, 合併檔不變(不得以缺該段之各根重寫), 本次已寫成之基底分段照留; 恢復後之下一輪正確', async function() {
+        //W43(W37): 1day(台北)由 8hr 合併: 基底每段 16 天, 合併每段 48 天 ⇒ 基底 j0、j1、j2(最新)皆屬最新合併分段
+        let tz = 'Asia/Taipei'
+        let ds = '2026-01-01'
+        let t0 = ot.tz(`${ds}T00:00:00`, tz).valueOf()
+        let go = () => run('S31', { dayStart: ds, timeZone: tz }, '1day')
+        let r = await go()
+        let fdB = fdOf('S31', r.aggregate.baseKey)
+        let fdA = r.aggregate.fd
+        let fpB = path.join(fdB, `${ot.tz(t0, tz).format('YYYYMMDDHHmmss')}.csv`)
+        let fpA = path.join(fdA, `${ot.tz(t0, tz).format('YYYYMMDDHHmmss')}.csv`)
+        assert.strictEqual(rowsOf(fpA).length, 32, '前提: 32根日線')
+        let agg = snap(fdA)
+        setNow(T0 + D)
+        //基底第一段於下載階段取狀態、讀內容、取修改時間各一次, 其後為合併階段
+        for (let [fn, msg] of [['lstatSync', MSG_STATE], ['statSync', MSG_STATE], ['readFileSync', MSG_READ]]) {
+            for (let code of CODES) {
+                let w = await faultRun([{ fn, fp: fpB, code, from: 2, times: 1 }], go)
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], `${fn} ${code}`)
+                assert.deepStrictEqual(snap(fdA), agg, `${fn} ${code} 合併檔不變`)
+                assert.strictEqual(fs.readdirSync(fdB).length, 3, `${fn} ${code} 基底照留`)
+            }
+        }
+        await go()
+        assert.strictEqual(rowsOf(fpA).length, 33, '恢復後: 含新收棒之一根')
     })
 
 })

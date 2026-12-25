@@ -5,9 +5,10 @@ import { format } from 'util'
 import * as ms from '../src/monthStore.mjs'
 import * as sf from '../src/saveFunding.mjs'
 import * as sm from '../src/saveMetrics.mjs'
+import { withFault, snap } from './tools/fsFault.mjs'
 
 
-//規格: sgud/rule/rulebook.md W33(月檔存檔之單一實作: 資金費率與metrics以store參數共用)、W19與W29(不合格月檔之刪除: 本次取完、全部寫成、取得至少一筆、整月在請求起點之後、該月無任何筆, 且刪除前重讀仍不合格)
+//規格: sgud/rule/rulebook.md W33(月檔存檔之單一實作: 資金費率與metrics以store參數共用)、W19與W29(不合格月檔之刪除: 本次取完、全部寫成、取得至少一筆、整月在請求起點之後、該月無任何筆, 且刪除前重讀仍不合格)、W43(讀不到月檔或其資料夾者失敗, 不當成不存在或不合格)
 //以兩個實際之store(FUNDING_STORE、METRICS_STORE)直接呼叫共用函數; 新模組以命名空間匯入(修前版無此檔時整檔載入失敗, 即為紅)
 //暫存於 test/_tmp/unit-monthStore/(測試後刪除)
 
@@ -60,6 +61,25 @@ let capture = (f) => {
 }
 
 let quiet = (f) => capture(f).r
+
+//READS, 讀一個月檔之三個步驟(取狀態、取大小、讀內容)與讀不到時之固定訊息; CODES, 注入之錯誤碼; TIMES, 持續失敗與只失敗一次(重讀之後續步驟照常)
+let READS = [['lstatSync', 'failed to read the state of a data file'], ['statSync', 'failed to read the state of a data file'], ['readFileSync', 'failed to read a data file']]
+let CODES = ['EPERM', 'EBUSY']
+let TIMES = [Infinity, 1]
+
+//eachRead, 逐一以 (fn, msg, code, times, 案名) 執行
+let eachRead = (f) => {
+    for (let [fn, msg] of READS) {
+        for (let code of CODES) {
+            for (let times of TIMES) {
+                f(fn, msg, code, times, `${fn} ${code} ${times === 1 ? '一次' : '持續'}`)
+            }
+        }
+    }
+}
+
+//brief, 錯誤之固定訊息與錯誤碼
+let brief = (err) => (err ? [err.message, err.code] : null)
 
 
 describe('unit-monthStore', function() {
@@ -124,7 +144,7 @@ describe('unit-monthStore', function() {
         })
 
         it(`MS9 ${side.label}: 月檔之資料夾為目錄連結(junction)時視為存在: listMonthTags、scanMonths、readMonthRows 與直接路徑之結果相同(不當成空而每次從頭重抓), mergeMonth 寫入連結指向之資料夾`, function() {
-            //W33、W36(P1): 判定資料夾是否存在一律跟進連結; 修前 fsIsFolder 不跟進連結, 連結被當成不存在
+            //W33、W36(P1): 列舉一律跟進連結; 1.0.105以前以不跟進連結之 fsIsFolder 判定, 連結被當成不存在
             let store = side.store()
             let { fd, sc, febRows } = setup(side, 'ms9')
             let lk = path.join(fdRoot, side.label, 'ms9-link')
@@ -242,7 +262,169 @@ describe('unit-monthStore', function() {
             }
         })
 
+        it(`MS14 ${side.label}: parseMonthFile 讀不到月檔(狀態、大小、內容)時拋固定訊息, 不回 null; null 只表示不存在或不合格; 檢查後被刪除者為 null`, function() {
+            //W43(W33): 讀不到與不存在、不合格分開
+            let store = side.store()
+            let { fd } = setup(side, 'ms14')
+            let fp = path.join(fd, `${FEB}.csv`)
+            let before = snap(fd)
+            eachRead((fn, msg, code, times, id) => {
+                let w = withFault([{ fn, fp, code, times }], () => ms.parseMonthFile(fp, FEB, TZ, store))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], id)
+            })
+            assert.deepStrictEqual(snap(fd), before, '檔案不變')
+            //檢查之後、讀取之前被他行程刪除: 視為不存在
+            for (let fn of ['statSync', 'readFileSync']) {
+                let w = withFault([{ fn, fp, code: 'ENOENT' }], () => ms.parseMonthFile(fp, FEB, TZ, store))
+                assert.deepStrictEqual([w.hits, w.r, w.err], [[1], null, null], fn)
+            }
+            //對照: 不存在、為資料夾、不合格者為 null; 合格者照常
+            fs.mkdirSync(path.join(fd, '20240401000000.csv'))
+            assert.strictEqual(ms.parseMonthFile(path.join(fd, '20240501000000.csv'), '20240501000000', TZ, store), null, '不存在')
+            assert.strictEqual(ms.parseMonthFile(path.join(fd, '20240401000000.csv'), '20240401000000', TZ, store), null, '資料夾')
+            assert.strictEqual(ms.parseMonthFile(path.join(fd, `${MAR}.csv`), MAR, TZ, store), null, '不合格')
+            assert.strictEqual(ms.parseMonthFile(fp, FEB, TZ, store).rows.length, 3)
+        })
+
+        it(`MS15 ${side.label}: scanMonths 讀不到最新之月檔時拋固定訊息(不列為不合格, 不退回較舊月檔之末筆續抓); 恢復後起點為該月檔之末筆`, function() {
+            //W43(W19、W29): 掃描先於任何連網; 當成不合格會自較舊之末筆重抓, 並於取完後覆寫或刪除該檔
+            let store = side.store()
+            let { fd } = setup(side, 'ms15')
+            let fp = path.join(fd, `${MAR}.csv`)
+            let mar = [side.newOf(t('2024-03-02T00:00:00'), 7), side.newOf(t('2024-03-03T00:00:00'), 8)]
+            fs.writeFileSync(fp, mar.map((v) => store.formatLine(v, TZ)).join('\n'), 'utf8')
+            let before = snap(fd)
+            eachRead((fn, msg, code, times, id) => {
+                let w = withFault([{ fn, fp, code, times }], () => ms.scanMonths(fd, TZ, store))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], id)
+            })
+            assert.deepStrictEqual(snap(fd), before)
+            let sc = ms.scanMonths(fd, TZ, store)
+            assert.deepStrictEqual([sc.cursor.timeMs, sc.invalidNewer], [store.msOfNew(mar[1]), []], '恢復後')
+        })
+
+        it(`MS16 ${side.label}: 併入前重讀而讀不到既有之月檔時不寫(既有各筆不得被只含新筆之內容取代), 印 can not save file 並停止其後各月; 恢復後再跑一次即補齊`, function() {
+            //W43(W19、W29、W33): mergeMonth 之重讀失敗同寫檔失敗
+            //修前: 讀不到狀態者視為無既有各列, 以只含新筆之內容覆寫(3筆變1筆); 讀不到大小、內容者修前即不寫(防回歸)
+            let store = side.store()
+            eachRead((fn, msg, code, times, id) => {
+                let { fd, sc, febRows } = setup(side, 'ms16')
+                fs.rmSync(path.join(fd, `${MAR}.csv`))
+                let fp = path.join(fd, `${FEB}.csv`)
+                let before = snap(fd)
+                let add = [side.newOf(t('2024-02-20T00:00:00'), 9), side.newOf(t('2024-03-05T00:00:00'), 10)]
+                let go = () => ms.saveMonthRows(fd, [febRows[2], ...add], TZ, store, { cursor: sc.cursor, invalidNewer: [] }, store.msOfNew(febRows[2]), true)
+                let outs = []
+                let w = withFault([{ fn, fp, code, times }], () => {
+                    let c = capture(go)
+                    outs = c.outs
+                    return c.r
+                })
+                assert.deepStrictEqual([w.hits, w.err], [[1], null], `${id} 前提: 命中`)
+                assert.deepStrictEqual(snap(fd), before, `${id} 既有月檔不變, 其後之月不寫`)
+                assert.deepStrictEqual([w.r.saveError, w.r.saveErrorMs, w.r.segments, w.r.added], [true, store.msOfNew(febRows[2]), [], 0], id)
+                //W42: 固定前綴、月檔名稱與錯誤類別、代碼
+                assert.deepStrictEqual(outs, [`can not save file unit-monthStore/${side.label}/ms16/${FEB}.csv (Error ${code})`], id)
+                //恢復後: 同一批各筆再併入一次即補齊
+                let r2 = quiet(go)
+                assert.deepStrictEqual([r2.saveError, r2.added], [false, 2], id)
+                assert.deepStrictEqual(ms.readMonthRows(fd, TZ, store).map((v) => v.timeMs), [...febRows, ...add].map((v) => store.msOfNew(v)), id)
+            })
+        })
+
+        it(`MS17 ${side.label}: 刪除不合格月檔前重讀而讀不到時不刪除, 印 can not remove file(不拋); 期間由另一次呼叫寫成之合格內容完好`, function() {
+            //W43(W19、W29): 讀不到不得當成不合格而刪除
+            //修前: 讀不到狀態者視為不合格而刪除合格之檔; 讀不到大小、內容者修前即不刪(防回歸)
+            let store = side.store()
+            eachRead((fn, msg, code, times, id) => {
+                let { fd, sc, febRows } = setup(side, 'ms17')
+                assert.deepStrictEqual(sc.invalidNewer, [MAR], '前提: 掃描時3月檔不合格')
+                let fp = path.join(fd, `${MAR}.csv`)
+                let mar = [side.newOf(t('2024-03-02T00:00:00'), 7), side.newOf(t('2024-03-03T00:00:00'), 8)]
+                fs.writeFileSync(fp, mar.map((v) => store.formatLine(v, TZ)).join('\n'), 'utf8') //他次呼叫於掃描後寫入
+                let before = snap(fd)
+                let outs = []
+                let w = withFault([{ fn, fp, code, times }], () => {
+                    let c = capture(() => ms.saveMonthRows(fd, [febRows[2]], TZ, store, sc, store.msOfNew(febRows[2]), true))
+                    outs = c.outs
+                    return c.r
+                })
+                assert.deepStrictEqual([w.hits, w.err], [[1], null], `${id} 前提: 命中`)
+                assert.deepStrictEqual(snap(fd), before, `${id} 不刪除`)
+                assert.strictEqual(w.r.saveError, false, id)
+                assert.deepStrictEqual(outs, [`can not remove file unit-monthStore/${side.label}/ms17/${MAR}.csv (Error ${code})`], id)
+                //恢復後: 該月檔為續抓之起點
+                assert.strictEqual(ms.scanMonths(fd, TZ, store).cursor.timeMs, store.msOfNew(mar[1]), id)
+            })
+        })
+
+        it(`MS18 ${side.label}: readMonthRows 讀不到任一月檔時拋固定訊息(不以 invalid 檔案之訊息表示, 不回傳部分之筆); 恢復後照常`, function() {
+            //W43(W20、W30): 讀取函數之讀不到與不合格分開
+            let store = side.store()
+            let { fd } = setup(side, 'ms18')
+            fs.rmSync(path.join(fd, `${MAR}.csv`))
+            let fp = path.join(fd, `${FEB}.csv`)
+            eachRead((fn, msg, code, times, id) => {
+                let w = withFault([{ fn, fp, code, times }], () => ms.readMonthRows(fd, TZ, store))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], id)
+            })
+            assert.strictEqual(ms.readMonthRows(fd, TZ, store).length, 3)
+        })
+
+        it(`MS19 ${side.label}: 列舉月檔之資料夾失敗時拋 failed to read the data folder(不當成空而從頭重抓); 只取資料夾狀態失敗者不影響列舉; ENOENT、ENOTDIR 為空`, function() {
+            //W43(W33、W36): 不先問是否為資料夾, 直接列舉並分辨錯誤碼
+            let store = side.store()
+            let { fd, sc } = setup(side, 'ms19')
+            for (let code of [...CODES, 'EMFILE', 'EACCES']) {
+                for (let f of [() => ms.listMonthTags(fd), () => ms.scanMonths(fd, TZ, store), () => ms.readMonthRows(fd, TZ, store)]) {
+                    let w = withFault([{ fn: 'readdirSync', fp: fd, code }], f)
+                    assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, ['failed to read the data folder', code]], code)
+                }
+            }
+            for (let code of ['ENOENT', 'ENOTDIR']) {
+                let w = withFault([{ fn: 'readdirSync', fp: fd, code }], () => ms.scanMonths(fd, TZ, store))
+                assert.deepStrictEqual([w.hits, w.r, w.err], [[1], { cursor: null, invalidNewer: [] }, null], code)
+            }
+            //資料夾之狀態讀不到而仍可列舉: 結果照常(不得當成不是資料夾)
+            for (let fn of ['lstatSync', 'statSync']) {
+                let w = withFault([{ fn, fp: fd, code: 'EPERM' }], () => ms.scanMonths(fd, TZ, store))
+                assert.deepStrictEqual([w.r, w.err], [sc, null], fn)
+            }
+        })
+
     }
+
+    it('MS13 listMonthTags: 實體資料夾與指向資料夾之目錄連結(junction)列出月檔; 路徑為檔案、不存在、指向已不存在之連結為空; 檔名不符者不列', function() {
+        //W33、W36: 資料夾可為目錄連結(連結若被當成不存在, 已下載之資料每次從頭重抓); 不是資料夾與不存在者為空(防回歸)
+        let base = path.join(fdRoot, 'ms13')
+        fs.rmSync(base, { recursive: true, force: true })
+        let real = path.join(base, 'real')
+        fs.mkdirSync(real, { recursive: true })
+        for (let n of [`${MAR}.csv`, `${FEB}.csv`, `${FEB}.csv.123.tmp`, '20241301000000.csv', '20240202000000.csv', 'a.txt']) {
+            fs.writeFileSync(path.join(real, n), 'x')
+        }
+        let lk = path.join(base, 'link')
+        let gone = path.join(base, 'gone')
+        let lk2 = path.join(base, 'link2')
+        fs.mkdirSync(gone)
+        fs.symlinkSync(real, lk, 'junction')
+        fs.symlinkSync(gone, lk2, 'junction')
+        fs.rmdirSync(gone)
+        try {
+            assert.notStrictEqual(fs.realpathSync.native(lk).toLowerCase(), lk.toLowerCase(), '前提: 確為目錄連結')
+            assert.strictEqual(fs.existsSync(lk2), false, '前提: 連結之目標已不存在')
+            assert.deepStrictEqual(ms.listMonthTags(real), [FEB, MAR])
+            assert.deepStrictEqual(ms.listMonthTags(lk), [FEB, MAR], '指向資料夾之連結')
+            assert.deepStrictEqual(ms.listMonthTags(path.join(lk, 'a.txt')), [], '連結內之檔案')
+            assert.deepStrictEqual(ms.listMonthTags(path.join(base, 'none')), [], '不存在')
+            assert.deepStrictEqual(ms.listMonthTags(lk2), [], '指向已不存在之連結')
+        }
+        finally {
+            fs.rmdirSync(lk) //只拆連結
+            fs.rmdirSync(lk2)
+        }
+        assert.strictEqual(fs.existsSync(path.join(real, `${FEB}.csv`)), true, '連結目標完好')
+    })
 
     it('MS5 monthBounds: 起訖為該月與次月之1日00:00(依timeZone); 跨年、閏年2月; 固定偏移逐月同獨立算式; 有日光節約之時區相鄰兩月首尾相接', function() {
         //W19、W29: 月檔之各列須在其月之內; 第846項: 次月改以wsemi之addMonth求

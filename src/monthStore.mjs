@@ -1,13 +1,14 @@
 import fs from 'fs'
 import path from 'path'
+import get from 'lodash-es/get.js'
 import addMonth from 'wsemi/src/addMonth.mjs'
 import istime from 'wsemi/src/istime.mjs'
-import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
-import { isFolder, ensureFolder, nameOf } from './folders.mjs'
+import { ensureFolder, nameOf } from './folders.mjs'
+import { isDataFile, statDataFile, readDataFile } from './fileState.mjs'
 import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
 
 
@@ -46,16 +47,22 @@ let monthBounds = (tag, timeZone) => {
  * @param {String} tag - 月之tag(檔名去副檔名)
  * @param {String} timeZone - 時區
  * @param {Object} store - 月檔之格式(見本檔開頭之說明)
- * @returns {Object|null} 合格時回傳 { tag, lines, rows }，lines為各列(去CR)，rows為各列經store.parseRow之物件；不合格或不存在時回傳null
+ * @returns {Object|null} 合格時回傳 { tag, lines, rows }，lines為各列(去CR)，rows為各列經store.parseRow之物件；不存在或內容不合格時回傳null；讀不到(權限、占用等)時不回傳null，拋固定訊息'failed to read the state of a data file'(狀態)或'failed to read a data file'(內容)，不帶路徑，系統錯誤碼設於err.code
  */
 let parseMonthFile = (fp, tag, timeZone, store) => {
-    if (!reMonthFile.test(`${tag}.csv`) || !fsIsFile(fp)) {
+    //null只表示不存在或內容不合格; 讀不到者拋(當成null會使續抓之起點退回、以新取得者整檔覆寫, 或刪除該檔)
+    if (!reMonthFile.test(`${tag}.csv`) || !isDataFile(fp)) {
         return null
     }
-    if (fs.statSync(fp).size > store.limitBytes) {
+    let st = statDataFile(fp)
+    if (st === null || st.size > store.limitBytes) {
         return null
     }
-    let lines = fs.readFileSync(fp, 'utf8').split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
+    let text = readDataFile(fp)
+    if (text === null) {
+        return null
+    }
+    let lines = text.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l))
     if (lines.length > 0 && lines[lines.length - 1] === '') {
         lines.pop()
     }
@@ -103,13 +110,19 @@ let parseMonthFile = (fp, tag, timeZone, store) => {
 }
 
 
-//listMonthTags, 資料夾內月檔之tag(遞增); 資料夾不存在時為空; 不符月檔檔名者(含暫存檔)不列
+//listMonthTags, 資料夾內月檔之tag(遞增); 資料夾不存在(ENOENT)或該路徑非資料夾(ENOTDIR)時為空, 其餘列舉失敗拋固定訊息(不得當成空而從頭重抓); 不符月檔檔名者(含暫存檔)不列; 直接列舉, 故資料夾可為目錄連結
 let listMonthTags = (fd) => {
-    if (!isFolder(fd)) { //資料夾可為目錄連結(跟進連結判定, 否則連結被當成不存在而每次從頭重抓)
-        return []
+    let names = []
+    try {
+        names = fs.readdirSync(fd)
+    }
+    catch (err) {
+        if (['ENOENT', 'ENOTDIR'].indexOf(get(err, 'code')) < 0) {
+            chkFsResult({ error: err }, 'failed to read the data folder')
+        }
     }
     let rs = []
-    for (let n of fs.readdirSync(fd)) {
+    for (let n of names) {
         let m = reMonthFile.exec(n)
         if (m) {
             rs.push(m[1])
@@ -119,7 +132,7 @@ let listMonthTags = (fd) => {
 }
 
 
-//scanMonths, 由新到舊找第一個合格之月檔為續抓之起點(cursor, 其末列); 比它新而不合格之月檔列於invalidNewer(取完後以新內容覆蓋或刪除)
+//scanMonths, 由新到舊找第一個合格之月檔為續抓之起點(cursor, 其末列); 比它新而不合格之月檔列於invalidNewer(取完後以新內容覆蓋或刪除); 讀不到者拋(先於任何連網), 不列為不合格
 let scanMonths = (fd, timeZone, store) => {
     let tags = listMonthTags(fd)
     let invalidNewer = []
@@ -141,7 +154,7 @@ let writeAtomic = (fp, text) => {
 }
 
 
-//mergeMonth, 將新取得之各筆併入月檔: 寫入前重讀該檔(同時進行之另一次呼叫可能已寫入), 既有各列原樣保留, 只加既有者所無之筆(依識別鍵), 依時刻排序(同時刻者既有在前); 無新筆時不寫
+//mergeMonth, 將新取得之各筆併入月檔: 寫入前重讀該檔(同時進行之另一次呼叫可能已寫入; 讀不到者拋, 不寫), 既有各列原樣保留, 只加既有者所無之筆(依識別鍵), 依時刻排序(同時刻者既有在前); 無新筆時不寫
 //回傳 { n(寫入後之總筆數), added, lastMs(該檔末筆之時刻) }
 let mergeMonth = (fd, tag, vs, timeZone, store) => {
     let fp = path.join(fd, `${tag}.csv`)
@@ -163,8 +176,8 @@ let mergeMonth = (fd, tag, vs, timeZone, store) => {
 
 /**
  * 把新取得之各筆依所屬之月併入月檔，並刪除已確定無資料之不合格月檔(內部使用；saveFunding與saveMetrics共用)。
- * 各筆依所屬之月(依timeZone)分組，由舊到新逐月以mergeMonth併入；寫檔失敗即印'can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'並不再寫其後之月(免得留下中間缺月)。
- * 比合格之最新月檔新而不合格之月檔(scanMonths之invalidNewer)：本次取完(fetchComplete)且全部寫成、取得至少一筆(交易所確有回答)、該月無任何筆且整月在請求起點之後者，於刪除前重讀仍不合格(同時進行之另一次呼叫可能已寫入合格之內容)才刪除；刪除失敗印'can not remove file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'。
+ * 各筆依所屬之月(依timeZone)分組，由舊到新逐月以mergeMonth併入；寫檔失敗(含寫入前重讀時讀不到既有之月檔)即印'can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'並不再寫其後之月(免得留下中間缺月)。
+ * 比合格之最新月檔新而不合格之月檔(scanMonths之invalidNewer)：本次取完(fetchComplete)且全部寫成、取得至少一筆(交易所確有回答)、該月無任何筆且整月在請求起點之後者，於刪除前重讀仍不合格(同時進行之另一次呼叫可能已寫入合格之內容)才刪除；重讀時讀不到者不刪除；刪除失敗或讀不到者印'can not remove file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'。
  *
  * @function saveMonthRows
  * @param {String} fd - 月檔之資料夾
@@ -237,7 +250,7 @@ let saveMonthRows = (fd, rows, timeZone, store, sc, startMs, fetchComplete) => {
 }
 
 
-//readMonthRows, 讀取資料夾內之全部月檔(遞增)並轉為回傳之各筆; 任一月檔不合格即拋'invalid <label> file: <檔名>'; 資料夾不存在時為空陣列
+//readMonthRows, 讀取資料夾內之全部月檔(遞增)並轉為回傳之各筆; 任一月檔不合格即拋'invalid <label> file: <檔名>', 讀不到者拋固定訊息(見parseMonthFile、listMonthTags); 資料夾不存在時為空陣列
 let readMonthRows = (fd, timeZone, store) => {
     let rs = []
     for (let tag of listMonthTags(fd)) {

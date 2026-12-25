@@ -1,22 +1,9 @@
 import path from 'path'
-import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 
 
-//資料夾之判定與建立(內部使用; 分段檔、合併檔、月檔、缺根紀錄之各資料夾共用): 資料夾可為目錄連結(符號連結、junction), 一律跟進連結判定; wsemi之fsIsFolder預設不跟進連結, 連結會被當成不存在而使已下載之資料每次從頭重抓
-
-
-/**
- * 路徑是否為資料夾(內部使用)：指向資料夾之連結(符號連結、junction)亦視為資料夾，不存在、為檔案或指向不存在者為false。
- *
- * @function isFolder
- * @param {String} fd - 資料夾路徑
- * @returns {Boolean} 回傳是否為資料夾
- */
-let isFolder = (fd) => {
-    return fsIsFolder(fd, { followLink: true })
-}
+//資料夾之建立與檔案名稱(內部使用; 分段檔、合併檔、月檔、缺根紀錄之各資料夾共用): 資料夾可為目錄連結(符號連結、junction), 一律跟進連結; 不另做是否存在之判定(判定為否與讀不到狀態分不開, 會使已下載之資料從頭重抓): 列舉者直接列舉並分辨錯誤碼(monthStore.mjs之listMonthTags)
 
 
 /**
@@ -45,5 +32,5 @@ let nameOf = (fd, fn) => {
 }
 
 
-export { isFolder, ensureFolder, nameOf }
+export { ensureFolder, nameOf }
 export default ensureFolder

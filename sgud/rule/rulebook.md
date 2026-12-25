@@ -119,20 +119,22 @@
 
 - 標註(於有效觀察之當下判定):有效觀察 ≥ `noDataTimes`(預設3),且首次與最近一次有效觀察相隔 ≥ `timeNoData`(預設604800000;依主機時鐘,向前跳會提早標註).不算觀察只累計`uncounted`,不改次數與時刻;已標註者不再累計;任何一次取得該根即刪除其紀錄.
 - 紀錄檔**每資料夾一個**`_gaps.json`(與分段CSV同夾;分段只讀`.csv`,故紀錄檔與暫存檔`_gaps.json.<pid>-<時間36進位>-<隨機>.tmp`(wsemi`fsWriteTextAtomic`之暫存名;改前為`_gaps.json.<pid>.tmp`)不會被當成分段;合併時只在基底資料夾):`{ v: 1, interval, timeZone, ranges: [{ tag, from, to, n, state, validCount, firstValid, lastValid, lastKind, lastHttpStatus, lastCode, uncounted, lastUncountedKind, markedAt }] }`;各範圍帶所屬分段`tag`,同一分段內連續且紀錄相同之根合併為一個範圍(跨分段不合併),檔內每範圍一列;依`tag`與起點排序;無任何`pending`與`nodata`時不存在(清空即刪檔).
-- 讀寫(`src/gaps.mjs`之`openGapStore`):**每次執行讀一次**(檔不存在時不讀;`saveData`讀入後交給`aggregateData`共用,不重讀)、**有變動才寫**(未更動不寫、不改修改時間),寫入為`chkFsResult(fsWriteTextAtomic(fp, text), 'failed to write the gap record file')`(先寫同夾暫存檔再改名,占用類錯誤有界重試,W37)、刪除為`chkFsResult(fsDeleteFileSafe(fp), 'failed to delete the gap record file')`;只在需要逐根更新之分段才展開範圍,其餘分段之範圍(含時間字串)原樣保留;寫入失敗印`can not save file`而不中斷(回傳之`gaps`為記憶體中之本次紀錄;紀錄檔為快取性質,不使`saveData`拒絕,與分段檔不同).
-- 讀取時逐範圍檢查:檔頭`v`為1、`interval`為週期表之鍵、`timeZone`非空字串、`ranges`為非空陣列(給了呼叫端之週期鍵與時區者,檔頭須相符,不符即整檔視為無紀錄);`tag`為14位數字;`state`、`validCount`(1以上)與`uncounted`(0以上)為整數且不超過上限(10^9)、`firstValid`與`lastValid`可解析、`markedAt`於`nodata`時可解析而於`pending`時為`null`、`lastKind`、`lastHttpStatus`、`lastCode`、`lastUncountedKind`之型別;自`from`起之`n`根皆於原生格線上且於該`tag`分段之請求起訖內(以算術判定,`n`過大即不合格,不逐根展開;有日光節約之時區之直接下載,分段之界線為線性之牆鐘字串,跨回撥之分段實際比名目長1小時,故上界容許2小時餘裕)、`to`與`from`、`n`一致(`n`為1而`to`與`from`為同一字串者免再解析,`n`大於1而`to`與`from`同字串者不合格)、全檔各範圍之根不重疊(含不同`tag`解析為同一時刻者)、檔案不超過64MiB、大括號之數量不遠多於合法範圍之可能數量(`JSON.parse`前先擋下以空物件灌滿之巨檔,免得建出數千萬個物件);不合格者整檔視為無紀錄(不拋錯、不提早標註),下次更新時以正確內容覆蓋(無紀錄則刪除);`readGaps`於不合格時回空陣列.
+- 讀寫(`src/gaps.mjs`之`openGapStore`):**每次執行讀一次**(檔不存在時不讀;讀不到檔者(W43)拋`failed to read the gap record file`,先於任何連網,不當成無紀錄或不合格;`saveData`讀入後交給`aggregateData`共用,不重讀)、**有變動才寫**(未更動不寫、不改修改時間),寫入為`chkFsResult(fsWriteTextAtomic(fp, text), 'failed to write the gap record file')`(先寫同夾暫存檔再改名,占用類錯誤有界重試,W37)、刪除為`chkFsResult(fsDeleteFileSafe(fp), 'failed to delete the gap record file')`(須清空而讀不到該檔之狀態者拋同一訊息,待寫之標記保留,下次`save`補做;W43);只在需要逐根更新之分段才展開範圍,其餘分段之範圍(含時間字串)原樣保留;寫入失敗印`can not save file`而不中斷(回傳之`gaps`為記憶體中之本次紀錄;紀錄檔為快取性質,不使`saveData`拒絕,與分段檔不同).
+- 讀取時逐範圍檢查:檔頭`v`為1、`interval`為週期表之鍵、`timeZone`非空字串、`ranges`為非空陣列(給了呼叫端之週期鍵與時區者,檔頭須相符,不符即整檔視為無紀錄);`tag`為14位數字;`state`、`validCount`(1以上)與`uncounted`(0以上)為整數且不超過上限(10^9)、`firstValid`與`lastValid`可解析、`markedAt`於`nodata`時可解析而於`pending`時為`null`、`lastKind`、`lastHttpStatus`、`lastCode`、`lastUncountedKind`之型別;自`from`起之`n`根皆於原生格線上且於該`tag`分段之請求起訖內(以算術判定,`n`過大即不合格,不逐根展開;有日光節約之時區之直接下載,分段之界線為線性之牆鐘字串,跨回撥之分段實際比名目長1小時,故上界容許2小時餘裕)、`to`與`from`、`n`一致(`n`為1而`to`與`from`為同一字串者免再解析,`n`大於1而`to`與`from`同字串者不合格)、全檔各範圍之根不重疊(含不同`tag`解析為同一時刻者)、檔案不超過64MiB、大括號之數量不遠多於合法範圍之可能數量(`JSON.parse`前先擋下以空物件灌滿之巨檔,免得建出數千萬個物件);不合格者整檔視為無紀錄(不拋錯、不提早標註),下次更新時以正確內容覆蓋(無紀錄則刪除);`readGaps`於不合格時回空陣列(讀不到者拋錯,W16、W43).
   - **檔案上限64MiB之理由**:粒度由每段一檔改為每資料夾一檔後,大小隨有缺根之分段數增加;每範圍約300~350位元組,每個有缺根之分段至少一個範圍.最壞情形為最小週期`1m`(每段1小時)自2017年至今約8萬個分段全為上市前,每段一個範圍約27MB;取其2倍餘,使合法之檔不致被拒而丟失累計(丟失即須重新觀察至少7天),同時令損毀之巨檔不被讀入.
 - 完整性(只在紀錄中有該分段時生效):有`pending` ⇒ `'pending'`(每次執行重抓);只有`nodata` ⇒ 分段檔之筆數 = 應有之根 − 已標註之根且末根已定稿即完整;整段皆已標註者無分段檔亦完整.
 - 手動重置:刪除紀錄檔,或`useResetGaps: true`(本次先刪**期間內各分段之範圍**並寫入,期間外之分段之範圍不動;乾跑不刪;`syncData`不透傳).`useResetGaps`只有`true`為啟用.標註後不定期重新確認.
-- 測試:`api-saveDataGaps` S1~S7、S10、S14、S16、S20、S22、S24;`unit-gaps` U2~U11、C5、C6;`api-saveData` I8.
+- 更新紀錄時(`updateGaps`)讀不到分段檔者,該段本次不更新紀錄(不得以空集合把既有各根登錄為缺根),其餘分段照常(W37、W43).
+- 測試:`api-saveDataGaps` S1~S7、S10、S14、S16、S20、S22、S24~S27b;`unit-gaps` U2~U11、U14、U15、U17、U18、C5、C6;`api-saveData` I8.
 
 ### W16 回傳與合併之成因
 
 - `saveData`另於非空時含`failed: [{ tag, ts, te, kind, httpStatus, code, attempts, counted }]`與`gaps: [{ tag, from, to, n, state, ... }]`(期間內各段之紀錄,不只本次;期間外之分段之範圍不列);`items[].reason`另有`'pending'`;合併時兩者為基底之值.
-- `readGaps(fdData, name, type, folder)`(亦掛於`WDwdataBinance()`):讀該資料夾之`_gaps.json`;不連網、不寫檔、不限期間.
+- `readGaps(fdData, name, type, folder)`(亦掛於`WDwdataBinance()`):讀該資料夾之`_gaps.json`;不連網、不寫檔、不限期間.空陣列只表示無紀錄(資料夾或檔不存在、檔不合格);讀不到檔者拋`failed to read the gap record file`(W43).
 - `aggregate.missing`之`'gap'`元素,於缺之基底根有紀錄或其分段本次請求失敗時另含`cause`(最嚴者:`unobserved` > `unknown` > `pending` > `nodata`)、`causes`(各成因之根數),含`pending`者另含`validCount`(最少)、`firstValid`(最早);缺之基底根全為`unknown`時不附(同1.0.61).成因:有紀錄者依其狀態,否則基底分段本次請求失敗者為`unobserved`,其餘為`unknown`.其餘`reason`之元素不變.
 - 修正:基底第一段請求失敗時其目標根原被當成上市前而不列;現缺之基底根所在之分段於本次`failed`者即列入(不論該失敗是否為有效觀察,故5xx而已有`pending`紀錄者亦列入),真正上市前(未失敗)之`pending`、`nodata`照舊不列.
-- 測試:`api-saveDataGaps` S1、S2、S8、S11、S13、S15、S19;`unit-gaps` C1~C4、U7;`unit-aggregateData` A1;`api-saveDataAggregate` G9、G10.
+- `aggregateData`未給`gapStore`而自行開啟紀錄者,讀不到同樣拋出(W43).
+- 測試:`api-saveDataGaps` S1、S2、S8、S11、S13、S15、S19;`unit-gaps` C1~C4、C7、U7、U16;`unit-aggregateData` A1;`api-saveDataAggregate` G9、G10.
 
 ### W17 資金費率之下載(`downloadFunding`;回應之形狀與K線之分類不變)
 
@@ -158,17 +160,18 @@
 - 續抓:由新到舊找第一個合格之月檔,自其末筆之時刻(含)請求至現在(無者自`dayStart`之00:00起);各筆依月分組,由舊到新逐月併入:**寫入前重讀該月檔**,只加既有者所無之筆(時刻+費率種類),依時刻排序(同時刻既有在前)——同時進行之另一次呼叫已寫入之筆不被刪去.
 - 完整性(取代W14/W15):各頁不遞減且在起訖內、首頁自已存之末筆時刻起、下一頁自前頁末筆時刻起、某頁不足`limit`即取完(`complete: true`).任一頁失敗:已取得之頁照存、`complete: false`、`failed: [{ ts, te, kind, httpStatus, code, attempts, page }]`;寫檔失敗:該月及其後之月不寫、`kind: 'saveError'`.
 - 不合格之月檔:比合格之最新月檔新者視為不存在(重抓覆寫).刪除只在**本次取完、全部寫成、取得至少1筆(交易所確有回答此交易對)、該月整月在請求起點之後、該月無任何筆、且刪除前重讀仍不合格**時;較舊者不檢查(`readFunding`讀到即拋).變更`timeZone`者既有月檔皆不合格,自`dayStart`重抓覆寫,早於起點之月檔不動.
+- 讀不到之月檔(W43)不是不合格:掃描續抓起點時讀不到月檔或其資料夾,`saveFunding`以固定訊息reject,先於任何連網;併入前重讀失敗同寫檔失敗(不寫該月與其後之月);刪除前重讀失敗者不刪.
 - **與W15之關係**:不使用`_gaps.json`、無`noDataTimes`/`timeNoData`/`useResetGaps`(資金費率之「沒有」無法與「尚未結算」「間隔改變」區分).手動重置:刪除資料夾,或刪除自某月起之全部月檔.
 - 回傳`{ fd, timeFrom, timeLast, added, segments: [{ tag, n, added }], complete }`,未取完時另含`failed`;`timeFrom`為本次請求之起點(含).
 - 月檔之檢查流程、續抓之掃描、併入、原子寫入、寫檔失敗與不合格月檔之刪除為`src/monthStore.mjs`之單一實作(W33);`saveFunding.mjs`只定資金費率之格式與識別鍵(`FUNDING_STORE`).
-- 測試:`unit-funding` U4~U6;`api-funding` F8~F13、F9b、F9c、F10b、F11b、F11c.
+- 測試:`unit-funding` U4~U6;`api-funding` F8~F13、F9b、F9c、F10b、F11b、F11c、F17.
 
 ### W20 `readFunding`、`syncFunding`與掛出
 
-- `readFunding(fdData, name, type, opt)`:只讀月檔之檔名,逐檔`parseFundingFile`,不合格拋`invalid funding file: <tag>.csv`;資料夾不存在`[]`;不連網、不寫檔.
+- `readFunding(fdData, name, type, opt)`:只讀月檔之檔名,逐檔`parseFundingFile`,不合格拋`invalid funding file: <tag>.csv`;讀不到月檔或資料夾拋固定訊息(W43);資料夾不存在`[]`;不連網、不寫檔.
 - `syncFunding(name, type, endpoint, symbol, opt)`:建立時檢查全部引數與決定資料口徑、寫入目標之opt(無效即拋,未啟動計時器);`timeSyncInterval`之判定同`syncData`(W11);透傳轉換後之數值;前一輪未結束時略過.
 - `WDwdataBinance()`另掛`downloadFunding`、`saveFunding`、`syncFunding`、`readFunding`、`aggregateFunding`.
-- 測試:`unit-funding` U7、U9;`unit-intervals` I9;`api-funding` F8、F14、F14b、F15.
+- 測試:`unit-funding` U7、U9;`unit-intervals` I9;`api-funding` F8、F14、F14b、F15、F17.
 
 ### W21 依週期彙整(`aggregateFunding`)
 
@@ -206,7 +209,7 @@
 - 標頭:明給只有`Accept: application/json`;端點含帳密者百分比解碼(解不出者原樣)後以`Authorization: Basic`送出,網址不帶帳密(內建fetch不接受);轉址依fetch之預設跟隨(上限20次),跨來源時`Authorization`由fetch移除.
 - 回應:`text()`(UTF-8、去BOM)後`JSON.parse`,解析失敗(含空本體)保留原字串、由`classifyResult`依形狀判`invalidResponse`;標頭以`headers.get()`讀,重複之`Retry-After`只看第一項(W13).回傳之回應為`{ status, headers, data, url }`;`url`為最終網址(`downloadData`之`url`訊息用之).
 - 失敗:`err`只帶`{ code }`(不含網址或原生錯誤).代碼:本套件逾時中止`ERR_CANCELED`;收本體中途連線中斷`ERR_BAD_RESPONSE`;轉址過多`ERR_FR_TOO_MANY_REDIRECTS`;其餘取原生錯誤(`cause`)之字串code,再把`UND_ERR_SOCKET`對應`ECONNRESET`、`UND_ERR_CONNECT_TIMEOUT`、`UND_ERR_HEADERS_TIMEOUT`、`UND_ERR_BODY_TIMEOUT`對應`ETIMEDOUT`(歸`timeout`);無代碼`null`(無法解析之HTTP回應、fetch拒絕之保留埠).
-- 已知與舊用戶端之差異:見README〈Breaking changes〉末項(連線10秒、標頭與本體各約300秒之上限;轉址20次;保留埠;`url`訊息不帶帳密).
+- 已知與舊用戶端之差異:見README〈Breaking changes〉之「HTTP 改用 Node 內建 fetch」一項(連線10秒、標頭與本體各約300秒之上限;轉址20次;保留埠;`url`訊息不帶帳密).
 - 盤點:`Grep "fetch\(" src`(只在`requestKlines.mjs`之`requestOnce`);`Grep "axios" src test package.json`(只剩`test/tools/parity.mjs`之比對基準說明,不得匯入).
 - 測試:`api-http` H1~H8;`api-requestKlines` K1~K15;換用HTTP用戶端或升級Node而行為待核對時以`test/tools/parityHttp.mjs`(異常案矩陣)與`test/tools/parity.mjs --allow-client-headers`(成功路徑全矩陣)對基準版src對拍(基準版之依賴須可自該處解析).
 - 寫入console之請求網址經遮罩,見W26.
@@ -260,16 +263,16 @@
 - 月檔之檢查(`parseMetricsFile`=`parseMonthFile`配`METRICS_STORE`):檔名、8MiB、至少1列、每列8欄之格式、毫秒嚴格遞增(識別鍵為時刻)且在該月內、首末列之時間字串依`timeZone`相符.
 - 續抓:自最新合格月檔之末列時刻(含;其UTC日之檔重新請求)至現在之前一日,無者自`dayStart`之00:00;寫入前重讀併入,只加既有者所無之時刻(既有之列原樣保留);無新列之月不寫.
 - 完整性:請求之各日皆為合格之檔或404即`complete: true`;404之日列`missingDays`;某日失敗:其前之各日照存,`failed: [{ ts, te, kind, httpStatus, code, attempts, day }]`;寫檔失敗:該月及其後之月不寫,`kind: 'saveError'`、`day: null`.
-- 不合格之月檔、刪除之條件、與W15之關係、手動重置:同W19(刪除須本次取完、全部寫成、取得至少1列、整月在請求起點之後、該月無列且刪除前重讀仍不合格).
+- 不合格與讀不到之月檔、刪除之條件、與W15之關係、手動重置:同W19(刪除須本次取完、全部寫成、取得至少1列、整月在請求起點之後、該月無列且刪除前重讀仍不合格).
 - 已知:起點越過之404之日(其後之日已取得)不再請求;交易所事後改寫已存之日檔不偵測;已下架或打錯之交易對每次自末列(或`dayStart`)逐日請求至前一日.
-- 測試:`unit-metrics` R7;`api-metrics` M6~M10、M10c(未取完時不刪);`unit-monthStore` MS1~MS4(W33).
+- 測試:`unit-metrics` R7;`api-metrics` M6~M10、M10c(未取完時不刪)、M14(讀不到);`unit-monthStore` MS1~MS4(W33)、MS14~MS19(W43).
 
 ### W30 `readMetrics`、`syncMetrics`與掛出
 
-- `readMetrics(fdData, name, type, opt)`:同W20之`readFunding`(不合格拋`invalid metrics file: <tag>.csv`;資料夾不存在`[]`).
+- `readMetrics(fdData, name, type, opt)`:同W20之`readFunding`(不合格拋`invalid metrics file: <tag>.csv`;讀不到者拋固定訊息,W43;資料夾不存在`[]`).
 - `syncMetrics(name, type, endpoint, symbol, opt)`:同W20之`syncFunding`(建立時檢查全部引數與資料口徑、寫入目標之opt;`timeSyncInterval`之判定同W11,預設60000;透傳轉換後之數值;前一輪未結束時略過).
 - `WDwdataBinance()`另掛`downloadMetrics`、`saveMetrics`、`syncMetrics`、`readMetrics`、`aggregateMetrics`.
-- 測試:`unit-metrics` R12;`unit-intervals` I9;`api-metrics` M11、M12;`api-entrances` N5、N9.
+- 測試:`unit-metrics` R12;`unit-intervals` I9;`api-metrics` M11、M12、M14;`api-entrances` N5、N9.
 
 ### W31 metrics依週期彙整(`aggregateMetrics`)
 
@@ -284,13 +287,13 @@
 
 ### W33 月檔存檔之單一實作(`src/monthStore.mjs`;資金費率與metrics共用,主控要求)
 
-- 月檔(每月依`timeZone`之該月1日00:00起一檔`YYYYMM01000000.csv`,每列以`, `分隔且首兩欄為`時間字串, 毫秒`)之下列各項只在`monthStore.mjs`實作一份,`saveFunding.mjs`與`saveMetrics.mjs`不另寫:`reMonthFile`、`monthTagOf`、`monthBounds`(次月以wsemi`addMonth`求,W34;時刻與牆鐘之互轉經`timeZone.mjs`,W41)、`listMonthTags`、`parseMonthFile`(檢查流程)、`scanMonths`(續抓之起點與較新之不合格月檔)、`writeAtomic`(原子寫入:`chkFsResult(fsWriteTextAtomic(fp, text), 'failed to write the month file')`,W37;不再自寫暫存檔與改名)、`mergeMonth`(寫入前重讀併入;建夾經`ensureFolder`,W36)、`saveMonthRows`(依月分組、逐月併入、寫檔失敗即停、不合格月檔之刪除:`chkFsResult(fsDeleteFileSafe(fp), 'failed to remove the month file')`)、`readMonthRows`(讀取與`invalid <label> file: <檔名>`).
+- 月檔(每月依`timeZone`之該月1日00:00起一檔`YYYYMM01000000.csv`,每列以`, `分隔且首兩欄為`時間字串, 毫秒`)之下列各項只在`monthStore.mjs`實作一份,`saveFunding.mjs`與`saveMetrics.mjs`不另寫:`reMonthFile`、`monthTagOf`、`monthBounds`(次月以wsemi`addMonth`求,W34;時刻與牆鐘之互轉經`timeZone.mjs`,W41)、`listMonthTags`(直接`readdirSync`:`ENOENT`、`ENOTDIR`為空陣列,其餘拋`failed to read the data folder`,W43)、`parseMonthFile`(檢查流程;`null`只表示不存在或不合格,讀不到者拋,W43)、`scanMonths`(續抓之起點與較新之不合格月檔)、`writeAtomic`(原子寫入:`chkFsResult(fsWriteTextAtomic(fp, text), 'failed to write the month file')`,W37;不再自寫暫存檔與改名)、`mergeMonth`(寫入前重讀併入;建夾經`ensureFolder`,W36)、`saveMonthRows`(依月分組、逐月併入、寫檔失敗即停、不合格月檔之刪除:`chkFsResult(fsDeleteFileSafe(fp), 'failed to remove the month file')`)、`readMonthRows`(讀取與`invalid <label> file: <檔名>`).
 - 兩者之差異只以參數`store`傳入:`label`、`cols`、`limitBytes`、`parseRow(cs, timeMs)`(首兩欄以外之欄之檢查與轉換)、`keyOf(row)`與`keyOfNew(v)`(識別鍵:資金費率為`fundingKey`=時刻加費率種類,metrics為時刻)、`msOfNew(v)`、`formatLine(v, timeZone)`、`toRecord(row, timeZone)`.順序規則一律為「毫秒不遞減且同一毫秒之識別鍵相異」(metrics之識別鍵為時刻,故即嚴格遞增).回傳之`failed`項之形狀(`page`或`day`)由各呼叫端組成.
 - **資金費率之行為逐位不變**(請求、等待、檔案(含是否重寫)、console、回傳;`saveFunding.mjs`之既有匯出`FUNDING_FOLDER`、`monthTagOf`、`monthBounds`、`formatFundingLine`、`parseFundingFile`、`listMonthTags`、`readFunding`保留):以`test/tools/parityFunding.mjs`對收斂前之`src`對拍(工具先以9項`--mutate`驗過、10個分支記號皆須走到);K線以`test/tools/parity.mjs`對拍.
 - 新增以月檔存檔之資料時,一律以`store`接入本模組,不複製上列函數.
 - 對拍工具之共用部分(假時鐘、console擷取、輸出樹之列舉、雜湊)只在`test/tools/parityKit.mjs`,`parity.mjs`與`parityFunding.mjs`皆經它.用法:`node test/tools/parityFunding.mjs --base <收斂前之src> [--new ./src] [--quick] [--mutate file|less|number|log|return|query|header|written|sleep]`(離開碼0為無差異,1為有差異,3為分支記號未全走到).
 - 盤點:`Grep "reMonthFile =|let writeAtomic|let mergeMonth|let scanMonths|let parseMonthFile|fsWriteTextAtomic|fsDeleteFileSafe" src`:`fsWriteTextAtomic`、`fsDeleteFileSafe`之站點見總表〈寫檔與刪檔之站點〉;`renameSync`、`unlinkSync`於`src`為0(第二輪之前,`gaps.mjs`與`monthStore.mjs`各自寫暫存檔、改名、刪除,BN7、BN9);`Grep "parseMonthFile\(|scanMonths\(|saveMonthRows\(|readMonthRows\(" src`:定義於`monthStore.mjs`,呼叫於`saveFunding.mjs`(`parseFundingFile`、`saveFunding`、`readFunding`)與`saveMetrics.mjs`(`parseMetricsFile`、`saveMetrics`、`readMetrics`).
-- 測試:`unit-monthStore` MS1~MS4(兩個實際之`store`各一輪:續抓之起點、刪除之條件與正反對照、**刪除前重讀**(掃描後另一次呼叫已寫成合格者不刪)、寫檔失敗即停與其訊息(W42)、讀取訊息含`label`)、MS5~MS12;兩個呼叫端各自之測試即本模組之接線案(`unit-funding` U5、U6,`api-funding` F8~F13c;`unit-metrics` R7,`api-metrics` M6~M11、M10c);變異(共用函數18項、兩個`store`與接線13項)見`sgud/state/state.md`〈最近一次驗證〉.
+- 測試:`unit-monthStore` MS1~MS4(兩個實際之`store`各一輪:續抓之起點、刪除之條件與正反對照、**刪除前重讀**(掃描後另一次呼叫已寫成合格者不刪)、寫檔失敗即停與其訊息(W42)、讀取訊息含`label`)、MS5~MS12、MS13(列舉之資料夾種類)、MS14~MS19(讀不到,W43);兩個呼叫端各自之測試即本模組之接線案(`unit-funding` U5、U6,`api-funding` F8~F13c;`unit-metrics` R7,`api-metrics` M6~M11、M10c);變異(共用函數18項、兩個`store`與接線13項)見`sgud/state/state.md`〈最近一次驗證〉.
 
 ### W34 日期之曆法運算與時區轉換之分工(第846項;使用者2026-12-03裁示)
 
@@ -320,19 +323,19 @@
 - 盤點:`Grep "isTimeText\|isTimeMs\|isDayStart" src`——定義在`opts.mjs`;使用站:`downloadData.mjs`(2+2)、`fundingCommon.mjs`(`checkTime`、`checkTimeMs`、`readDayStart`、`readTimeZone`)、`intervals.mjs`(`getOffsets`、`getIntervalPlan`)、`saveData.mjs`(2)、`syncData.mjs`.`Grep "checkTimeMs\(" src`:`downloadFunding.mjs`、`downloadMetrics.mjs`各2.`Grep "get\(opt, 'dayStart'\)" src`之各處其後皆緊接`isDayStart(dayStart, timeZone)`.`Grep "startsWith\('00'\)\|from the year" src test README.md`:`src`、`test`為0;README只在Breaking changes敘述舊訊息.
 - 測試:`api-requestKlines` K16;`unit-intervals` I10;`api-saveDataAggregate` G18、G19;`unit-funding` U8b;`api-funding` F7、F13b;`unit-metrics` R10、R11.
 
-### W36 資料夾之判定與建立(`src/folders.mjs`;2026-12-22)
+### W36 資料夾之建立與列舉(`src/folders.mjs`、`src/monthStore.mjs`;2026-12-22)
 
-- 判定資料夾是否存在一律`isFolder(fd)` = `fsIsFolder(fd, { followLink: true })`(目錄連結、junction指向之資料夾視為存在;改前之預設不跟進連結,月檔夾或分段夾為連結時被當成不存在,每次從頭重抓);建立一律`ensureFolder(fd)`:不存在才`chkFsResult(fsCreateFolder(fd, { followLink: true }), 'failed to create the data folder')`,建不起來(上層為檔案、懸空連結、無權限)即以固定訊息拒絕(不帶路徑,系統錯誤碼設於`err.code`),**先於任何連網與寫檔**.`opt.fdData`指向一般檔案者同(建夾即失敗).
-- 站點:`saveData.mjs`(`saveData`之合併路徑、`saveNative`)、`aggregateData.mjs`(合併之輸出夾)、`monthStore.mjs`(`listMonthTags`以`isFolder`、`mergeMonth`以`ensureFolder`);`Grep "fsIsFolder\(|fsCreateFolder\(" src`只在`folders.mjs`(各1處).同檔之`nameOf(fd, fn)`為訊息內檔案之名稱(末三段資料夾加檔名,不含根資料夾),見W42.
-- 測試:`unit-folders` FD1~FD3(真junction、懸空連結、上層為檔案);`unit-monthStore` MS9、MS10;`api-saveDataWrite` SW1、SW2.
+- 資料夾可為目錄連結(符號連結、junction),一律跟進連結.不另判定資料夾是否存在(判定為否與讀不到狀態分不開,W43):列舉者直接列舉並分辨錯誤碼(`listMonthTags`);建立一律`ensureFolder(fd)`:已是資料夾(含指向資料夾之連結)者不動,不存在才`chkFsResult(fsCreateFolder(fd, { followLink: true }), 'failed to create the data folder')`,建不起來(上層為檔案、懸空連結、無權限)即以固定訊息拒絕(不帶路徑,系統錯誤碼設於`err.code`),**先於任何連網與寫檔**.`opt.fdData`指向一般檔案者同(建夾即失敗).
+- 站點:`saveData.mjs`(`saveData`之合併路徑、`saveNative`)、`aggregateData.mjs`(合併之輸出夾)、`monthStore.mjs`(`mergeMonth`);`Grep "fsCreateFolder\(" src`只在`folders.mjs`(1處);`Grep "fsIsFolder" src`為0.同檔之`nameOf(fd, fn)`為訊息內檔案之名稱(末三段資料夾加檔名,不含根資料夾),見W42.
+- 測試:`unit-folders` FD2、FD3(真junction、懸空連結、上層為檔案);`unit-monthStore` MS9、MS10、MS13(列舉:實體資料夾、junction、檔案、不存在、懸空連結);`api-saveDataWrite` SW1、SW2.
 
 ### W37 寫入之原子性與寫檔失敗(分段檔、合併檔、月檔、紀錄檔;2026-12-22)
 
 - 寫檔一律`chkFsResult(fsWriteTextAtomic(fp, text), '<固定訊息>')`(wsemi:同夾暫存檔`<目標>.<pid>-<時間36進位>-<隨機4>.tmp`以`wx`建立、寫入、`renameSync`;占用類錯誤EBUSY、EPERM、EACCES有界重試3次,等待為**同步阻塞**(50×n毫秒),本套件為排程批次工具,可接受;目標須不存在或一般檔,資料夾占位得字串錯誤、無系統碼);刪除一律`chkFsResult(fsDeleteFileSafe(fp), '<固定訊息>')`(目標不存在視為成功).訊息固定、不帶路徑,系統錯誤碼設於`err.code`;暫存檔不被當成分段或月檔(分段只讀`.csv`、月檔以名稱正則).檔案內容、檔名與改前逐字相同;**寫完後**才`utimesSync`把修改時間設為請求時刻(套在最終檔上).
 - 固定訊息:分段檔`failed to write the segment file`、設定修改時間`failed to set the modification time of the segment file`、合併檔`failed to write the aggregated segment file`與`failed to set the modification time of the aggregated segment file`、月檔`failed to write the month file`、刪月檔`failed to remove the month file`、紀錄檔`failed to write the gap record file`與`failed to delete the gap record file`.
-- **寫檔失敗不得被當成成功**(P2):`saveData`之分段檔寫入失敗(含設定修改時間失敗)時,印`can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)`(W42),記下**第一個**錯誤,其餘分段照常處理、缺根紀錄照常更新,全部處理完後以該錯誤reject;已寫成之分段保留,重跑補齊.合併檔寫入失敗以`aggregateData`拋出之錯誤使`saveData`reject.紀錄檔(`_gaps.json`)為快取性質,寫入失敗只印同格式之一行、不使呼叫reject.資金費率與metrics之月檔寫入失敗維持既有`saveError`/`complete: false`/`failed[kind: 'saveError']`模型(不reject).
+- **寫檔失敗不得被當成成功**(P2):`saveData`之分段檔寫入失敗(含設定修改時間失敗)時,印`can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)`(W42),記下**第一個**錯誤,其餘分段照常處理、缺根紀錄照常更新,全部處理完後以該錯誤reject;已寫成之分段保留,重跑補齊.更新紀錄時讀不到分段檔者同此作法(印`can not read file`,與寫檔失敗共用「第一個錯誤」;W43).合併檔寫入失敗以`aggregateData`拋出之錯誤使`saveData`reject.紀錄檔(`_gaps.json`)為快取性質,寫入失敗只印同格式之一行、不使呼叫reject.資金費率與metrics之月檔寫入失敗維持既有`saveError`/`complete: false`/`failed[kind: 'saveError']`模型(不reject).
 - 站點:`Grep "fsWriteTextAtomic\(|fsDeleteFileSafe\(" src`:`saveData.mjs`(分段檔1)、`aggregateData.mjs`(合併檔1)、`monthStore.mjs`(月檔寫入1、刪除1)、`gaps.mjs`(紀錄檔寫入1、刪除1);`Grep "writeFileSync|renameSync|unlinkSync|rmSync" src`為0(`utimesSync`另計,見上).
-- 測試:`api-saveDataWrite` SW3(占位資料夾)、SW4(EBUSY之`err.code`、原內容保留、無暫存殘留)、SW5(暫存名、改名、`utimes`套在最終檔)、SW8(合併檔寫入失敗與修改時間設不了)、SW9(分段檔修改時間設不了);`api-saveData` I13;`unit-gaps` U9;`unit-monthStore` MS11、MS12.
+- 測試:`api-saveDataWrite` SW3(占位資料夾)、SW4(EBUSY之`err.code`、原內容保留、無暫存殘留)、SW5(暫存名、改名、`utimes`套在最終檔)、SW8(合併檔寫入失敗與修改時間設不了)、SW9(分段檔修改時間設不了);`api-saveDataGaps` S27、S27b(首個錯誤);`api-saveData` I13;`unit-gaps` U9;`unit-monthStore` MS11、MS12.
 
 ### W38 輸入之時間須為存在之日期時刻(`src/opts.mjs`之`isExistTime`;2026-12-22,BN5)
 
@@ -392,10 +395,38 @@
 ### W42 錯誤之印出
 
 - 印出捕捉到之錯誤一律為固定前綴加wsemi`getDiagBriefErr(err, { format: 'text', nested: ['cause'] })`(`(<錯誤類別> <代碼>)`,無代碼者只有類別),不印錯誤物件、`err.message`、堆疊、本機路徑(系統錯誤之訊息含絕對路徑,Node印出錯誤物件時另列`path`).分段檔、缺根紀錄檔、月檔以`<name>/<type>/<資料夾名>/<檔名>`表示(`folders.mjs`之`nameOf(fd, fn)`單一實作:取資料夾路徑之末三段),不含根資料夾.
-- 站點:`Grep "getDiagBriefErr\(" src`——`syncData.mjs`、`syncFunding.mjs`、`syncMetrics.mjs`(`can not sync ... for symbol[...]`)、`downloadData.mjs`(`can not get k-data for symbol[...]`)各1,`saveData.mjs`2(`can not save file`:缺根紀錄檔、分段檔)、`monthStore.mjs`2(`can not save file`、`can not remove file`).
+- 站點:`Grep "getDiagBriefErr\(" src`——`syncData.mjs`、`syncFunding.mjs`、`syncMetrics.mjs`(`can not sync ... for symbol[...]`)、`downloadData.mjs`(`can not get k-data for symbol[...]`)各1,`saveData.mjs`2(缺根紀錄檔之`can not save file`;分段檔之`can not save file`與`can not read file`共用`keepErr`)、`monthStore.mjs`2(`can not save file`、`can not remove file`).
 - 盤點:`Grep "err\.message|err\.stack|, err\)" src`為0;`Grep "console\.log\(.*\berr\b" src`之各列(上列8處)皆含`getDiagBriefErr(`.請求失敗之`status[...] code[...]`訊息(W13、W17、W28)只印分類、狀態碼與代碼,不經捕捉之錯誤物件,不屬本條.
 - 刻意不套:`opt.useShowLog`為`true`時之`not complete`訊息印分段檔之完整路徑(使用端要求之log,非錯誤).
-- 測試(整行逐字):`api-syncErrorLog` SE1、SE2(訊息內植入之路徑與記號不得出現);`api-downloadDataOpts` DD5;`api-saveDataWrite` SW3、SW4(分段檔;SW4含代碼);`api-saveDataGaps` S24(紀錄檔);`unit-monthStore` MS4、MS11、MS12(含代碼);`api-funding` F12;`api-metrics` M9.
+- 測試(整行逐字):`api-syncErrorLog` SE1、SE2(訊息內植入之路徑與記號不得出現);`api-downloadDataOpts` DD5;`api-saveDataWrite` SW3、SW4(分段檔;SW4含代碼);`api-saveDataGaps` S24、S26(紀錄檔)、S27、S27b(`can not read file`);`unit-monthStore` MS4、MS11、MS12、MS16、MS17(含代碼);`api-funding` F12;`api-metrics` M9.
+
+### W43 讀不到與不存在分開(`src/fileState.mjs`;2026-12-25)
+
+- 決定刪除、覆寫、改抓、沿用前次或登錄缺根者,取檔案之狀態、大小、內容一律經`fileState.mjs`之單一實作:`isDataFile(fp, msg)`(wsemi`fsGetEntryKind`;只有一般檔案為`true`,不存在、資料夾、連結與其他種類為`false`)、`statDataFile(fp, msg)`、`readDataFile(fp, msg)`(後兩者於檔案不存在為`null`).**`false`與`null`只表示不存在(或非一般檔案)**;讀不到(`EPERM`、`EACCES`、`EBUSY`、`EMFILE`等;`ENOENT`,與取種類時之`ENOTDIR`以外)一律拋固定訊息(不帶路徑,系統錯誤碼設於`err.code`),既有資料一個位元組都不動.不用wsemi`fsIsFile`、`fsIsFolder`(讀不到亦回`false`).
+- 固定訊息:狀態與大小`failed to read the state of a data file`、內容`failed to read a data file`、列舉月檔之資料夾`failed to read the data folder`、紀錄檔`failed to read the gap record file`;紀錄須清空而讀不到狀態者用既有之`failed to delete the gap record file`(W15).
+- 判定之後、讀取之前被他行程刪除(`ENOENT`)視為不存在:分段檔為`notExist`而下載、合併檔重算、月檔與紀錄檔為無.
+- 不加重試(排程套件,下一輪即補做);恢復可讀後之下一次執行自行補齊,不留須人工處理之狀態.
+- 站點全集(改前以`fsIsFile`11處、`fsIsFolder`1處判定,與直接`statSync`、`readFileSync`、`readdirSync`者;全部已改,刻意不改者0處):
+
+| 站點 | 改前於讀不到狀態時之後果 | 現況 | 測試 |
+|---|---|---|---|
+| `monthStore.mjs` `parseMonthFile`(狀態、大小、內容)←`scanMonths` | 自較舊之末筆或`dayStart`重抓 | 呼叫失敗,先於連網 | `unit-monthStore` MS14、MS15;`api-funding` F17;`api-metrics` M14 |
+| 同上←`mergeMonth` | 以只含新筆之內容覆寫月檔 | 同寫檔失敗(`saveError`),停止其後各月 | MS16 |
+| 同上←`saveMonthRows`刪除前重讀 | 刪除合格之月檔 | 不刪,印`can not remove file` | MS17 |
+| 同上←`readMonthRows` | 拋`invalid <label> file` | 拋固定訊息 | MS18、F17、M14 |
+| `monthStore.mjs` `listMonthTags`(列舉;改前先以`isFolder`判定,已移除) | 當成空,從頭重抓 | 拋固定訊息 | MS13、MS19 |
+| `gaps.mjs` `openGapStore`、`parseGapFile`(狀態、大小、內容) | 累計自第1次重來,或刪除紀錄檔 | `saveData`、`aggregateData`失敗(前者先於連網),`readGaps`拋錯 | `unit-gaps` U14~U16、C7;`api-saveDataGaps` S25 |
+| `gaps.mjs` `save`(須清空) | 當成已刪除,清掉待寫之標記 | 拋`failed to delete the gap record file`,由`saveGaps`印出;標記保留 | U17、S26 |
+| `gaps.mjs` `readCsvOpens`(狀態、內容)←`saveData.mjs` `updateGaps` | 該段既有各根登錄為缺根 | 該段不更新紀錄,其餘照常,最後以首個錯誤reject | U18、S27、S27b |
+| `saveData.mjs` `notExist`之判定、`ckGaps`、`ckComplete`(內容、修改時間) | 整段重抓覆寫 | 呼叫失敗,該段不請求、不覆寫 | S28~S30 |
+| `aggregateData.mjs` `statBase`(狀態、修改時間) | 基底較新而未重算 | 拋固定訊息 | `unit-aggregateFolder` AF7 |
+| `aggregateData.mjs` `loadBase`(狀態、修改時間、內容) | 以缺該段之各根重寫合併檔 | 拋固定訊息,不寫該合併檔 | AF8、S31 |
+| `aggregateData.mjs` `readAgg`、是否重算之判定、沿用者之修改時間 | 重算;基底已不全者以較少之根重寫 | 拋固定訊息,不寫該合併檔 | AF6、AF9 |
+
+- 分段由新到舊邊判定邊下載(W4):讀不到某舊分段時,較新之分段(至少含最新分段)已請求並寫成而保留,該段與更舊者本次不請求;本次之缺根紀錄不寫入(下一次執行重新觀察).
+- 合併檔逐段寫成:讀不到時,此前已寫成之較早合併檔不回復(下一次依W5之規則重算).
+- 盤點:`Grep "fsIsFile\(|fsIsFolder|existsSync\(" src`為0;`Grep "statSync\(|readFileSync\(|readdirSync\(|fsGetEntryKind\(|fsReadText\(" src`只有`fileState.mjs`(`fsGetEntryKind(`、`statSync(`、`fsReadText(`各1)與`monthStore.mjs`(`readdirSync(`1);`Grep -c "isDataFile\(|statDataFile\(|readDataFile\(" src`(列數):`monthStore.mjs`3、`gaps.mjs`7、`saveData.mjs`4、`aggregateData.mjs`8(`loadBase`之狀態與修改時間同列);`Grep "catch \(err\)" src`中不得有包住讀檔而回`null`、`false`或空值者(`gaps.mjs`之兩處只包`JSON.parse`與範圍檢查,屬內容不合格).
+- 測試之作法:`test/tools/fsFault.mjs`之`withFault`令指定路徑、指定函數、指定第幾次之呼叫擲出`EPERM`、`EBUSY`,斷言命中次數、固定訊息與錯誤碼、檔案逐位元組不變、還原後再跑一次之結果;函數本身見`unit-fileState` FS1~FS4.
 
 ## 站點與判準總表(盤點)
 
@@ -417,7 +448,8 @@
 | 同步間隔之判定 | `Grep "readTimeSyncInterval\(" src` | `opts.mjs`(定義)、`syncData.mjs`、`fundingCommon.mjs`(`syncFunding`與`syncMetrics`用) |
 | 刪除檔案之站點 | `Grep "unlinkSync\|fsDeleteFileSafe\(" src` | `unlinkSync`為0;`fsDeleteFileSafe(`在`gaps.mjs`(紀錄檔1;W37)、`monthStore.mjs`(W19與W29之不合格且無筆之月檔1;W33) |
 | 寫檔之站點 | `Grep "fsWriteTextAtomic\(" src` 與 `Grep "writeFileSync\|renameSync\|rmSync" src` | 前者:`saveData.mjs`(分段檔)、`aggregateData.mjs`(合併檔)、`monthStore.mjs`(月檔)、`gaps.mjs`(紀錄檔)各1;後者為0(W37);`utimesSync`只在`saveData.mjs`與`aggregateData.mjs`,於寫完之後套在最終檔 |
-| 資料夾之判定與建立 | `Grep "fsIsFolder\(\|fsCreateFolder\(" src` | 只在`folders.mjs`(各1;W36) |
+| 資料夾之建立 | `Grep "fsCreateFolder\(" src` | 只在`folders.mjs`(1;W36) |
+| 檔案之狀態與內容之讀取 | `Grep "fsIsFile\(\|fsIsFolder\|existsSync\(" src` 與 `Grep "statSync\(\|readFileSync\(\|readdirSync\(" src` | 前者為0;後者只有`fileState.mjs`之`statSync(`與`monthStore.mjs`之`readdirSync(`各1(W43) |
 | 時、秒之加減 | `Grep "addHour\(\|addSecond\(" src` 與 `Grep "\.add\(-?[0-9a-z]+, '(hour\|second)'\)" src` | 前者只在`saveData.mjs`(各1);後者只剩`saveData.mjs`之一行註解(W34) |
 | 時刻與牆鐘字串之互轉 | `Grep "from 'dayjs" src`、`Grep "ot\.tz\(" src`、`Grep "datems2strTZ\|time2msTZ" src` | 第一項只有`opts.mjs`、`downloadData.mjs`;第二項只在`opts.mjs`(`isDayStart`);第三項只在`timeZone.mjs`(W41) |
 | `Retry-After`之判讀 | `Grep "retry-after\|parseRetryAfter" src` | `retryAfter.mjs`(定義)、`requestKlines.mjs`之`classifyResult`(W13) |
@@ -435,15 +467,16 @@
 
 ## 破壞性變更紀錄
 
-- 時間換算與主機脫鉤、`Retry-After`之文法、資金費率與metrics之端點格式、錯誤之印出(晚於1.0.107;W13、W22、W41、W42):見README〈Breaking changes〉末項.主機與目標時區皆無日光節約且請求與寫檔皆成功者之請求、檔案、console、回傳不變(`parity.mjs`、`parityFunding.mjs`固定時鐘0處差異;前進式時鐘因讀取現在之次數減少而使修改時間與請求迄點差數毫秒).`monthStore.mjs`不再匯出`fmtTime`(內部).
+- 讀不到狀態時改為失敗(晚於1.0.108;W43、W15、W16、W19、W20、W29、W30、W36):見README〈Breaking changes〉之「讀不到狀態時改為失敗」.既有檔案與資料夾皆可讀取者之請求、檔案、console、回傳不變.`readGaps`、`openGapStore`、`parseGapFile`、`parseMonthFile`、`listMonthTags`由回空值改為拋錯;`folders.mjs`不再匯出`isFolder`(內部).需wsemi 1.9.127以上(`package.json`隨之).
+- 時間換算與主機脫鉤、`Retry-After`之文法、資金費率與metrics之端點格式、錯誤之印出(晚於1.0.107;W13、W22、W41、W42):見README〈Breaking changes〉之「時間換算與執行主機脫鉤」.主機與目標時區皆無日光節約且請求與寫檔皆成功者之請求、檔案、console、回傳不變(`parity.mjs`、`parityFunding.mjs`固定時鐘0處差異;前進式時鐘因讀取現在之次數減少而使修改時間與請求迄點差數毫秒).`monthStore.mjs`不再匯出`fmtTime`(內部).
     - 主機有日光節約而以舊版寫出之檔之處置:K線刪除切換日前後之分段檔後重跑;資金費率與metrics刪除切換日所在月份起之全部月檔後重跑(只刪中間月檔不會補回),或刪除整個資料夾重抓.未刪除之月檔仍判為合格(`parseMonthFile`只核對首末兩列之時間字串,逐列核對會使每次讀取多換算全部列),中間各列之`time`有誤照回,續抓不修正.
     - 目標時區秋季重複之一小時恆取較早者:現在為標準時間時之結果改變(W41).
     - `downloadData`之`timeStart`、`timeEnd`年份超出9999者拒絕(W38).
-- 日期之判定與曆法運算改用wsemi(第846項,W34;相對1.0.88):需wsemi 1.9.97以上(`addDay`;`package.json`隨之).合法值之行為不變(K線`test/tools/parity.mjs`、資金費率`test/tools/parityFunding.mjs`與一次性之metrics對拍皆0處差異);只影響本套件不會寫出之內容:不存在之日期時刻之分段末列重抓、月檔列使整檔不合格、年份未滿1000之月檔名改依該年月檢查(詳W34、README〈Breaking changes〉末項).
+- 日期之判定與曆法運算改用wsemi(第846項,W34;相對1.0.88):需wsemi 1.9.97以上(`addDay`;`package.json`隨之).合法值之行為不變(K線`test/tools/parity.mjs`、資金費率`test/tools/parityFunding.mjs`與一次性之metrics對拍皆0處差異);只影響本套件不會寫出之內容:不存在之日期時刻之分段末列重抓、月檔列使整檔不合格、年份未滿1000之月檔名改依該年月檢查(詳W34、README〈Breaking changes〉之「日期之判定改用 wsemi 之日期函數」一項).
 - metrics(Gitea #270,W27~W33;相對1.0.86):只新增函數與匯出(`readZip.mjs`、`downloadMetrics.mjs`、`saveMetrics.mjs`、`syncMetrics.mjs`、`aggregateMetrics.mjs`、`monthStore.mjs`;`WDwdataBinance()`多5個函數;`aggregateFunding.mjs`多匯出`readBarGrid`;`saveFunding.mjs`之既有匯出不變,其月檔函數改自`monthStore.mjs`取得(W33)).既有函數之可省略之參數:`requestRows`之`shape.body`、`requestOnce`之`body`、`paceRequest`之`pace`與`key`、`readRunOpts`之`extraOpts`(未給時行為同前);`buildRequest`於`params`為空物件時不接`?`(既有之呼叫之參數恆非空).K線、資金費率之請求、檔案、console與回傳不變(既有測試全綠;K線以`test/tools/parity.mjs`、資金費率以`test/tools/parityFunding.mjs`對1.0.86之`src`對拍0處差異).建置之`external`與`globals`加`zlib`(`toolg/gDistRollup.mjs`).
-- 參數檢測改用wsemi 1.9.91之共用函數(第789項,相對1.0.82;W21、W22、W23、W25):見README〈Breaking changes〉末項——opt本身非一般物件之訊息`must be an object`改`must be a readable object`且改依原型判定(`arguments`物件、模組命名空間物件改為接受);路徑之一段之訊息改`must be a single file or folder name (...)`;資金費率之選項與K線之`opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`只讀自有屬性;`aggregateFunding`之`records`各筆須為一般物件;`opt.debug`時執行參數讀取拋錯亦警告.合法值之行為不變(整數讀取之轉換以16萬案對拍0差異).
-- HTTP改用內建fetch、opt收嚴(相對1.0.81;W24、W25):見README〈Breaking changes〉末項(分套件進入點`dist`與直接匯入`src/`兩種使用端)——移除`axios`依賴;`opt.proxy`給了即拒(原忽略);`downloadData`、`saveData`、`syncData`、`getIntervalPlan`之`opt`非一般物件即拒(原靜默用預設);`dist`使用端:`User-Agent`、`Accept`改變,`url`訊息由空改為經遮罩之網址(W26),`ERR_NETWORK`改具體代碼;`src`使用端另:環境代理須`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`、其餘標頭預設值、連線與回應之等待上限、轉址次數、保留埠、`url`訊息經遮罩(不帶帳密,自組參數以外之查詢值為`***`;W26).合法值之K線之查詢字串、檔案、console(取得數據者)、回傳不變(`parity.mjs --allow-client-headers`;對`src`與`dist`之墊片皆對拍).
+- 參數檢測改用wsemi 1.9.91之共用函數(第789項,相對1.0.82;W21、W22、W23、W25):見README〈Breaking changes〉之「參數檢測改用 wsemi 之共用函數」一項——opt本身非一般物件之訊息`must be an object`改`must be a readable object`且改依原型判定(`arguments`物件、模組命名空間物件改為接受);路徑之一段之訊息改`must be a single file or folder name (...)`;資金費率之選項與K線之`opt.proxy`、`opt.fdData`、`opt.timeSyncInterval`只讀自有屬性;`aggregateFunding`之`records`各筆須為一般物件;`opt.debug`時執行參數讀取拋錯亦警告.合法值之行為不變(整數讀取之轉換以16萬案對拍0差異).
+- HTTP改用內建fetch、opt收嚴(相對1.0.81;W24、W25):見README〈Breaking changes〉之「HTTP 改用 Node 內建 fetch」一項(分套件進入點`dist`與直接匯入`src/`兩種使用端)——移除`axios`依賴;`opt.proxy`給了即拒(原忽略);`downloadData`、`saveData`、`syncData`、`getIntervalPlan`之`opt`非一般物件即拒(原靜默用預設);`dist`使用端:`User-Agent`、`Accept`改變,`url`訊息由空改為經遮罩之網址(W26),`ERR_NETWORK`改具體代碼;`src`使用端另:環境代理須`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`、其餘標頭預設值、連線與回應之等待上限、轉址次數、保留埠、`url`訊息經遮罩(不帶帳密,自組參數以外之查詢值為`***`;W26).合法值之K線之查詢字串、檔案、console(取得數據者)、回傳不變(`parity.mjs --allow-client-headers`;對`src`與`dist`之墊片皆對拍).
 - 資金費率(Gitea #252,W17~W22):只新增函數與匯出(`requestKlines.mjs`匯出`FETCH_OPTS`、`requestRows`、`isKlineData`,`classifyResult`多一個可省略之參數;`aggregateData.mjs`匯出`decSum`;`WDwdataBinance()`多5個函數),既有函數之行為不因新增而改.
-- 路徑參數收嚴與同步間隔(同為Gitea #252之版,相對1.0.80;W23、W11):見README〈Breaking changes〉末項——`name`、`type`、`readGaps`之`folder`須為單一資料夾名;`saveData`、`syncData`之`opt.fdData`給了而無效(非字串、空字串、含NUL、讀取拋錯;原非字串與空字串改用`./data`)即拒,`readGaps`之`fdData`含NUL即拒;K線函數該等參數之訊息改為`invalid <名稱>: must ...`;`syncData`之`timeSyncInterval`判定同`syncFunding`(超過2147483647、十六進位、二進位、八進位與遺失精度之字串改用預設).合法值之請求、檔案、console、回傳不變(`test/tools/parity.mjs`).
+- 路徑參數收嚴與同步間隔(同為Gitea #252之版,相對1.0.80;W23、W11):見README〈Breaking changes〉之「路徑參數收嚴與同步間隔」一項——`name`、`type`、`readGaps`之`folder`須為單一資料夾名;`saveData`、`syncData`之`opt.fdData`給了而無效(非字串、空字串、含NUL、讀取拋錯;原非字串與空字串改用`./data`)即拒,`readGaps`之`fdData`含NUL即拒;K線函數該等參數之訊息改為`invalid <名稱>: must ...`;`syncData`之`timeSyncInterval`判定同`syncFunding`(超過2147483647、十六進位、二進位、八進位與遺失精度之字串改用預設).合法值之請求、檔案、console、回傳不變(`test/tools/parity.mjs`).
 - 本次(相對1.0.59):見README〈Breaking changes〉——`aggregateFrom`預設一律`'auto'`、不支援之週期鍵之訊息、無效時區之拋錯時機、`syncData`建立時即檢查.
-- 重試與缺根之標註(相對1.0.61):見README〈Breaking changes〉末項——請求失敗時之重試與逾時(含公開之`downloadData`)、2xx非陣列之重試與每次各印一行、失敗訊息之格式、418/429/403與連續連線層失敗後停止、有缺根之資料夾之紀錄檔`_gaps.json`(每資料夾一個)與`'pending'`、回傳之`failed`與`gaps`、標註後不再請求、`aggregate.missing`之成因、基底第一段失敗之目標根改為列入、新選項之檢測(`noDataTimes`與`timeNoData`無效即拋,其餘無效改用預設,數字字串轉數值).
+- 重試與缺根之標註(相對1.0.61):見README〈Breaking changes〉之「重試、暫無數據與缺根之標註」一項——請求失敗時之重試與逾時(含公開之`downloadData`)、2xx非陣列之重試與每次各印一行、失敗訊息之格式、418/429/403與連續連線層失敗後停止、有缺根之資料夾之紀錄檔`_gaps.json`(每資料夾一個)與`'pending'`、回傳之`failed`與`gaps`、標註後不再請求、`aggregate.missing`之成因、基底第一段失敗之目標根改為列入、新選項之檢測(`noDataTimes`與`timeNoData`無效即拋,其餘無效改用預設,數字字串轉數值).

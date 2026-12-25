@@ -4,16 +4,17 @@ import path from 'path'
 import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
-import { getGapOpts, gridOpens, GAP_FILE, fpGapsOf, parseGapFile, openGapStore, applyAttempt, readGaps } from '../src/gaps.mjs'
+import { getGapOpts, gridOpens, GAP_FILE, fpGapsOf, parseGapFile, openGapStore, applyAttempt, readCsvOpens, readGaps } from '../src/gaps.mjs'
 import aggregateData from '../src/aggregateData.mjs'
 import { getIntervalPlan } from '../src/intervals.mjs'
+import { withFault, snap } from './tools/fsFault.mjs'
 
 
 ot.extend(utc)
 ot.extend(timezone)
 
 
-//規格: sgud/rule/rulebook.md W14(每次執行每根至多1次有效觀察)、W15(標註之三條件、清零、紀錄檔之格式與位置、檢查、原子寫入、重置)、W16(readGaps、aggregate.missing之cause與causes)
+//規格: sgud/rule/rulebook.md W14(每次執行每根至多1次有效觀察)、W15(標註之三條件、清零、紀錄檔之格式與位置、檢查、原子寫入、重置)、W16(readGaps、aggregate.missing之cause與causes)、W43(讀不到紀錄檔、分段檔者失敗, 不當成不存在或不合格)
 
 let fdRoot = './test/_tmp/unit-gaps'
 let H = 3600 * 1000
@@ -65,6 +66,22 @@ let countReads = (fp, f) => {
         fs.readFileSync = rf
     }
     return n
+}
+
+//CODES, 注入之錯誤碼; brief, 錯誤之固定訊息與錯誤碼
+let CODES = ['EPERM', 'EBUSY']
+let brief = (err) => (err ? [err.message, err.code] : null)
+let MSG_GAP = 'failed to read the gap record file'
+
+//gapFolder, 含一個分段一根紀錄(已累計2次)之資料夾; 回傳 { fd, fp, tag, o, meta }
+let gapFolder = (name) => {
+    let fd = path.resolve(fdRoot, name, 'price', '4hr')
+    fs.rmSync(path.resolve(fdRoot, name), { recursive: true, force: true })
+    let tag = '20260301000000'
+    let o = T + 4 * H
+    let meta = { interval: '4hr', timeZone: 'UTC' }
+    writeGaps(fd, meta, { [tag]: new Map([[o, recOf({ validCount: 2, lastValid: T + D })]]) })
+    return { fd, fp: fpGapsOf(fd), tag, o, meta }
 }
 
 
@@ -708,6 +725,116 @@ describe('unit-gaps', function() {
         assert.deepStrictEqual(openGapStore(path.resolve(fdRoot, 'U13b'), meta).barsOf('20260125000000'), good)
     })
 
+    it('U14 parseGapFile 讀不到紀錄檔(狀態、大小、內容)時拋固定訊息(不帶路徑), 不回 null; null 只表示不存在或不合格; 檢查後被刪除者為 null', function() {
+        //W43(W15): 讀不到與不合格分開 —— 當成不合格者, save 會以本次之紀錄覆寫或刪除占用中之紀錄檔
+        let c = gapFolder('U14')
+        let before = snap(c.fd)
+        for (let fn of ['lstatSync', 'statSync', 'readFileSync']) {
+            for (let code of CODES) {
+                let w = withFault([{ fn, fp: c.fp, code }], () => parseGapFile(c.fp, c.meta))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [MSG_GAP, code]], `${fn} ${code}`)
+            }
+        }
+        for (let fn of ['statSync', 'readFileSync']) {
+            let w = withFault([{ fn, fp: c.fp, code: 'ENOENT' }], () => parseGapFile(c.fp, c.meta))
+            assert.deepStrictEqual([w.hits, w.r, w.err], [[1], null, null], fn)
+        }
+        assert.deepStrictEqual(snap(c.fd), before)
+        assert.deepStrictEqual([...parseGapFile(c.fp, c.meta).byTag.keys()], [c.tag])
+        //對照: 不存在、為資料夾、內容不合格者為 null
+        assert.strictEqual(parseGapFile(path.join(c.fd, 'none.json')), null)
+        assert.strictEqual(parseGapFile(c.fd), null)
+        fs.writeFileSync(c.fp, '{"v":1,', 'utf8')
+        assert.strictEqual(parseGapFile(c.fp, c.meta), null)
+    })
+
+    it('U15 openGapStore 讀不到紀錄檔時拋固定訊息(不當成無紀錄, 亦不當成不合格而於 save 覆寫); 恢復後之紀錄為原累計', function() {
+        //W43(W15): 每一次取狀態(開啟前之判定、讀入時之判定)、取大小、讀內容各為一站
+        for (let [fn, from] of [['lstatSync', 1], ['lstatSync', 2], ['statSync', 1], ['readFileSync', 1]]) {
+            for (let code of CODES) {
+                let id = `${fn} 第${from}次 ${code}`
+                let c = gapFolder('U15')
+                let before = snap(c.fd)
+                let w = withFault([{ fn, fp: c.fp, code, from, times: 1 }], () => openGapStore(c.fd, c.meta))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [MSG_GAP, code]], id)
+                assert.deepStrictEqual(snap(c.fd), before, id)
+                let gs = openGapStore(c.fd, c.meta)
+                assert.strictEqual(gs.recAt(c.tag, c.o).validCount, 2, id)
+            }
+        }
+        //對照: 不存在者為無紀錄(不拋、不寫)
+        let fd = path.resolve(fdRoot, 'U15b', 'price', '4hr')
+        let gs = openGapStore(fd, { interval: '4hr', timeZone: 'UTC' })
+        assert.deepStrictEqual([gs.invalid(), gs.list(), gs.save(), fs.existsSync(fd)], [false, [], false, false])
+    })
+
+    it('U16 readGaps 讀不到紀錄檔時拋固定訊息(不回空陣列); 恢復後照常', function() {
+        //W43(W16): 對外之讀取函數: 空陣列只表示無紀錄(不存在或不合格)
+        let c = gapFolder('U16')
+        for (let fn of ['lstatSync', 'statSync', 'readFileSync']) {
+            for (let code of CODES) {
+                let w = withFault([{ fn, fp: c.fp, code }], () => readGaps(fdRoot, 'U16', 'price', '4hr'))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [MSG_GAP, code]], `${fn} ${code}`)
+            }
+        }
+        assert.deepStrictEqual(readGaps(fdRoot, 'U16', 'price', '4hr').map((v) => [v.tag, v.validCount]), [[c.tag, 2]])
+    })
+
+    it('U17 save: 紀錄須清空而讀不到紀錄檔之狀態時拋 failed to delete the gap record file, 檔案不動; 仍記為待寫, 恢復後再 save 即刪除(紀錄已清空者與檔案不合格者皆然)', function() {
+        //W43(W15): 不得當成檔案已不存在而清掉待寫之標記(否則該檔永遠留著)
+        let sides = [
+            ['紀錄已清空', (c) => {
+                let gs = openGapStore(c.fd, c.meta)
+                gs.resetTags([c.tag])
+                return gs
+            }],
+            ['檔案不合格', (c) => {
+                fs.writeFileSync(c.fp, 'garbage', 'utf8')
+                let gs = openGapStore(c.fd, c.meta)
+                assert.strictEqual(gs.invalid(), true, '前提: 不合格')
+                return gs
+            }],
+        ]
+        for (let [name, open] of sides) {
+            for (let code of CODES) {
+                let id = `${name} ${code}`
+                let c = gapFolder('U17')
+                let gs = open(c)
+                let before = snap(c.fd)
+                let w = withFault([{ fn: 'lstatSync', fp: c.fp, code }], () => gs.save())
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, ['failed to delete the gap record file', code]], id)
+                assert.deepStrictEqual(snap(c.fd), before, id)
+                assert.strictEqual(gs.save(), true, `${id} 恢復後再寫一次`)
+                assert.strictEqual(fs.existsSync(c.fp), false, `${id} 已刪除`)
+                assert.strictEqual(gs.save(), false, `${id} 已無待寫`)
+            }
+        }
+        //對照: 檔案已被他行程刪除者視為已清空(不拋)
+        let c = gapFolder('U17')
+        let gs = openGapStore(c.fd, c.meta)
+        gs.resetTags([c.tag])
+        fs.rmSync(c.fp)
+        assert.deepStrictEqual([gs.save(), gs.save(), fs.existsSync(c.fp)], [true, false, false])
+    })
+
+    it('U18 readCsvOpens 讀不到分段檔(狀態、內容)時拋固定訊息(不回空集合); 不存在或檢查後被刪除者為空集合', function() {
+        //W43(W15): 空集合會使該段既有之各根被登錄為缺根
+        let fd = path.resolve(fdRoot, 'U18')
+        fs.mkdirSync(fd, { recursive: true })
+        let fp = path.join(fd, '20260301000000.csv')
+        fs.writeFileSync(fp, ['2026-03-01T00:00:00, 1', '2026-03-01T04:00:00, 2'].join('\n'), 'utf8')
+        for (let [fn, msg] of [['lstatSync', 'failed to read the state of a data file'], ['readFileSync', 'failed to read a data file']]) {
+            for (let code of CODES) {
+                let w = withFault([{ fn, fp, code }], () => readCsvOpens(fp, 'UTC'))
+                assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [msg, code]], `${fn} ${code}`)
+            }
+        }
+        let w = withFault([{ fn: 'readFileSync', fp, code: 'ENOENT' }], () => readCsvOpens(fp, 'UTC'))
+        assert.deepStrictEqual([w.hits, w.err, [...w.r]], [[1], null, []])
+        assert.deepStrictEqual([...readCsvOpens(path.join(fd, 'none.csv'), 'UTC')], [])
+        assert.deepStrictEqual([...readCsvOpens(fp, 'UTC')], [T, T + 4 * H])
+    })
+
     describe('aggregateData 之成因', function() {
 
         //6hr 由 2hr 合併(台北): 基底每段 4 天; dayStart 為 6 天前 ⇒ 基底 j0(第0~4天)、j1(第4~8天, 最新)
@@ -873,6 +1000,26 @@ describe('unit-gaps', function() {
             assert.deepStrictEqual(r[2].cause, 'unobserved')
             assert.deepStrictEqual(r[2].causes, { pending: 1, nodata: 0, unobserved: 1, unknown: 0 })
             assert.deepStrictEqual(r[0].cause, 'pending')
+        })
+
+        it('C7 未給 gapStore 而讀不到基底資料夾之紀錄檔時拋固定訊息, 不寫合併檔(不把成因當成 unknown); 恢復後照常', function() {
+            //W43(W16): aggregateData 自行開啟紀錄者同 openGapStore
+            let { fdBase, fdAgg } = fdOf('C7')
+            fs.mkdirSync(fdBase, { recursive: true })
+            writeBase(fdBase, 0)
+            writeBase(fdBase, 1, [48])
+            writeGaps(fdBase, metaB, { [tag1]: new Map([[t0 + 48 * b, recOf({})]]) })
+            let fp = fpGapsOf(fdBase)
+            let before = snap(fdBase)
+            for (let [fn, from] of [['lstatSync', 1], ['lstatSync', 2], ['statSync', 1], ['readFileSync', 1]]) {
+                for (let code of CODES) {
+                    let w = withFault([{ fn, fp, code, from, times: 1 }], () => run('C7', []))
+                    assert.deepStrictEqual([w.hits, w.r, brief(w.err)], [[1], undefined, [MSG_GAP, code]], `${fn} 第${from}次 ${code}`)
+                    assert.deepStrictEqual([snap(fdBase), snap(fdAgg)], [before, {}], `${fn} 第${from}次 ${code} 不寫合併檔`)
+                }
+            }
+            let r = closed(run('C7', []))
+            assert.deepStrictEqual(r.map((v) => [v.time, v.have, v.cause]), [[fmt(t0 + 48 * b), 2, 'pending']])
         })
 
     })

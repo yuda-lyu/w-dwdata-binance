@@ -10,9 +10,10 @@ import saveData from '../src/saveData.mjs'
 import WDwdataBinance from '../src/WDwdataBinance.mjs'
 import { install, setNow, uninstall } from './tools/fakeClock.mjs'
 import { makeZip } from './tools/zipFixture.mjs'
+import { withFault, snap } from './tools/fsFault.mjs'
 
 
-//規格: sgud/rule/rulebook.md W28(逐日下載: 請求之日、網址、404、重試與停止、頻率)、W29(落檔、續抓、完整性、不合格之月檔、寫檔失敗)、W30(readMetrics、syncMetrics)、W31(彙整之界線同K線)
+//規格: sgud/rule/rulebook.md W28(逐日下載: 請求之日、網址、404、重試與停止、頻率)、W29(落檔、續抓、完整性、不合格之月檔、寫檔失敗)、W30(readMetrics、syncMetrics)、W31(彙整之界線同K線)、W43(讀不到月檔者失敗)
 //全程只連本機假資料檔伺服器(listen(0))與假時鐘, 不連真實交易所; 重試與節制之等待由 timers.sleep 注入(記錄毫秒數並令假時鐘前進, 不真的等待)
 //新模組以命名空間匯入(修前版無此檔時整檔載入失敗, 即為紅)
 
@@ -750,6 +751,32 @@ describe('api-metrics', function() {
             let ins = rs.filter((v) => v.timeMs >= b.timeMs && v.timeMs < b.timeMs + DAY)
             return KEYS.some((key) => ins[ins.length - 1][key] === null)
         }), '前提: 末筆有空欄之根')
+    })
+
+    it('M14 讀不到最新之月檔(狀態、大小、內容)或列舉資料夾失敗: saveMetrics 於任何連網之前以固定訊息 reject, 各月檔不變(交易所已不提供之日不遺失); readMetrics 以同一訊息拋出; 恢復後照常續抓', async function() {
+        //W43(W29、W30): 當成不合格者會自較舊之末列重抓, 並以本次取得者覆寫該月檔
+        let fdData = path.join(fdRoot, 'm14')
+        let fd = fdOf(fdData)
+        let go = () => quiet(() => saveMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-01-29' }))
+        await go()
+        let fp = path.join(fd, '20240201000000.csv')
+        let before = snap(fd)
+        assert.deepStrictEqual(Object.keys(before), ['20240101000000.csv', '20240201000000.csv'], '前提: 兩個月')
+        let rows0 = sm.readMetrics(fdData, 'BTC', 'metrics')
+        published.delete('2024-02-02') //交易所已不提供之日
+        for (let [fn, p, msg] of [['lstatSync', fp, 'failed to read the state of a data file'], ['statSync', fp, 'failed to read the state of a data file'], ['readFileSync', fp, 'failed to read a data file'], ['readdirSync', fd, 'failed to read the data folder']]) {
+            for (let code of ['EPERM', 'EBUSY']) {
+                reqs = []
+                let w = await withFault([{ fn, fp: p, code }], go)
+                assert.deepStrictEqual([w.hits, w.r, w.err && w.err.message, w.err && w.err.code, daysOf(reqs)], [[1], undefined, msg, code, []], `saveMetrics ${fn} ${code}`)
+                assert.deepStrictEqual(snap(fd), before, `${fn} ${code} 月檔不變`)
+                let q = withFault([{ fn, fp: p, code }], () => sm.readMetrics(fdData, 'BTC', 'metrics'))
+                assert.deepStrictEqual([q.hits, q.r, q.err && q.err.message, q.err && q.err.code], [[1], undefined, msg, code], `readMetrics ${fn} ${code}`)
+            }
+        }
+        let r = await go()
+        assert.deepStrictEqual([r.complete, daysOf(reqs)[0]], [true, '2024-02-03'], '恢復後: 自已存之末列所在日續抓')
+        assert.deepStrictEqual(sm.readMetrics(fdData, 'BTC', 'metrics'), rows0)
     })
 
 })

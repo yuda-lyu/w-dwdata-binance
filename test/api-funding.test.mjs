@@ -10,10 +10,11 @@ import syncFunding from '../src/syncFunding.mjs'
 import aggregateFunding from '../src/aggregateFunding.mjs'
 import saveData from '../src/saveData.mjs'
 import { install, setNow, uninstall } from './tools/fakeClock.mjs'
+import { withFault, snap } from './tools/fsFault.mjs'
 import WDwdataBinance from '../src/WDwdataBinance.mjs'
 
 
-//規格: sgud/rule/rulebook.md W17(下載: 分頁、起訖、回應之形狀、重試與停止)、W18(頻率)、W19(落檔、續抓、完整性、不合格之月檔、寫檔失敗)、W20(readFunding、syncFunding)、W21(彙整之界線同K線)、W22(參數檢測)
+//規格: sgud/rule/rulebook.md W17(下載: 分頁、起訖、回應之形狀、重試與停止)、W18(頻率)、W19(落檔、續抓、完整性、不合格之月檔、寫檔失敗)、W20(readFunding、syncFunding)、W21(彙整之界線同K線)、W22(參數檢測)、W43(讀不到月檔者失敗)
 //全程只連本機假交易所(listen(0))與假時鐘, 不連真實交易所; 重試與節制之等待由 timers.sleep 注入(記錄毫秒數並令假時鐘前進, 不真的等待)
 
 let H = 3600 * 1000
@@ -1145,6 +1146,32 @@ describe('api-funding', function() {
         let bars = aggregateFunding(records, '1day', opt)
         assert.deepStrictEqual(bars.map((v) => v.time), opens)
         assert.ok(bars.every((v) => v.count === 2))
+    })
+
+    it('F17 讀不到最新之月檔(狀態、大小、內容)或列舉資料夾失敗: saveFunding 於任何連網之前以固定訊息 reject, 各月檔不變; readFunding 以同一訊息拋出; 恢復後照常續抓', async function() {
+        //W43(W19、W20): 當成不合格者會自較舊之末筆重抓, 並以本次取得者覆寫該月檔
+        let fdData = path.join(fdRoot, 'f17')
+        let fd = fdOf(fdData)
+        setNow(ft(990) + H)
+        await saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData })
+        let fp = path.join(fd, '20200301000000.csv')
+        let before = snap(fd)
+        assert.deepStrictEqual(Object.keys(before), ['20200101000000.csv', '20200201000000.csv', '20200301000000.csv'], '前提: 三個月')
+        setNow(ft(999) + H)
+        for (let [fn, p, msg] of [['lstatSync', fp, 'failed to read the state of a data file'], ['statSync', fp, 'failed to read the state of a data file'], ['readFileSync', fp, 'failed to read a data file'], ['readdirSync', fd, 'failed to read the data folder']]) {
+            for (let code of ['EPERM', 'EBUSY']) {
+                reqs = []
+                let w = await withFault([{ fn, fp: p, code }], () => saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData }))
+                assert.deepStrictEqual([w.hits, w.r, w.err && w.err.message, w.err && w.err.code, reqs], [[1], undefined, msg, code, []], `saveFunding ${fn} ${code}`)
+                assert.deepStrictEqual(snap(fd), before, `${fn} ${code} 月檔不變`)
+                let q = withFault([{ fn, fp: p, code }], () => readFunding(fdData, 'BTC', 'funding'))
+                assert.deepStrictEqual([q.hits, q.r, q.err && q.err.message, q.err && q.err.code], [[1], undefined, msg, code], `readFunding ${fn} ${code}`)
+            }
+        }
+        let r = await saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData })
+        assert.deepStrictEqual([r.complete, reqs[0].startTime], [true, ft(990)], '恢復後: 自已存之末筆續抓')
+        assert.deepStrictEqual(readDir(fd), filesOf(SERIES))
+        assert.deepStrictEqual(readFunding(fdData, 'BTC', 'funding'), recs(SERIES, 480))
     })
 
 })

@@ -1,10 +1,10 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
-import { isFolder, ensureFolder } from '../src/folders.mjs'
+import { ensureFolder } from '../src/folders.mjs'
 
 
-//規格: sgud/rule/rulebook.md W36(資料夾之判定與建立: 資料夾可為目錄連結, 一律跟進連結判定; 建不起來即以固定訊息拋錯, 先於任何連網)
+//規格: sgud/rule/rulebook.md W36(資料夾之建立: 資料夾可為目錄連結, 一律跟進連結; 建不起來即以固定訊息拋錯, 先於任何連網); 資料夾之列舉(目錄連結、檔案、不存在、懸空之連結)見unit-monthStore之MS13
 //以真實之目錄連結(Windows 為 junction, 其他平台為符號連結)實跑; 暫存於 test/_tmp/unit-folders/(測試後先拆連結再刪除)
 
 let fdRoot = path.resolve('./test/_tmp/unit-folders')
@@ -59,28 +59,6 @@ describe('unit-folders', function() {
         }
     })
 
-    it('FD1 isFolder: 實體資料夾與指向資料夾之目錄連結(junction)為 true; 檔案、不存在、指向已不存在之連結為 false', function() {
-        //W36: 資料夾可為目錄連結(跟進連結判定); 否則連結被當成不存在而使已下載之資料每次從頭重抓
-        let real = path.join(fdRoot, 'fd1-real')
-        fs.mkdirSync(real, { recursive: true })
-        fs.writeFileSync(path.join(real, 'a.txt'), 'x')
-        let lk = path.join(fdRoot, 'fd1-link')
-        link(real, lk)
-        assert.strictEqual(isFolder(real), true)
-        assert.strictEqual(isFolder(lk), true, '指向資料夾之連結')
-        assert.strictEqual(isFolder(path.join(lk, 'a.txt')), false, '連結內之檔案')
-        assert.strictEqual(isFolder(path.join(fdRoot, 'fd1-none')), false, '不存在')
-        //指向已不存在之目標
-        let gone = path.join(fdRoot, 'fd1-gone')
-        fs.mkdirSync(gone)
-        let lk2 = path.join(fdRoot, 'fd1-link2')
-        link(gone, lk2)
-        fs.rmdirSync(gone)
-        assert.strictEqual(isFolder(lk2), false, '指向已不存在之連結')
-        unlink(lk2)
-        unlink(lk)
-    })
-
     it('FD2 ensureFolder: 已是資料夾(含目錄連結)者不動; 不存在者建立(含上層); 路徑為檔案或上層為檔案即拋固定訊息(不帶路徑、不回顯)', function() {
         //W36: 建不起來即以固定訊息拋錯, 使呼叫端於任何連網或寫檔之前失敗
         let real = path.join(fdRoot, 'fd2-real')
@@ -111,13 +89,13 @@ describe('unit-folders', function() {
     })
 
     it('FD3 ensureFolder: 指向已不存在之目標之連結視為建不起來(不當成存在, 不靜默改建)', function() {
-        //W36: 判定一律跟進連結; 懸空之連結既非資料夾亦建不起來, 以固定訊息拋
+        //W36: 一律跟進連結; 懸空之連結既非資料夾亦建不起來, 以固定訊息拋
         let gone = path.join(fdRoot, 'fd3-gone')
         fs.mkdirSync(gone)
         let lk = path.join(fdRoot, 'fd3-link')
         link(gone, lk)
         fs.rmdirSync(gone)
-        assert.strictEqual(isFolder(lk), false)
+        assert.strictEqual(fs.existsSync(lk), false, '前提: 連結之目標已不存在')
         assert.throws(() => ensureFolder(lk), msgOf(MSG))
         unlink(lk)
     })

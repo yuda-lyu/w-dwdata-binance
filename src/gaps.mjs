@@ -1,4 +1,3 @@
-import fs from 'fs'
 import path from 'path'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
@@ -6,13 +5,13 @@ import split from 'lodash-es/split.js'
 import trim from 'lodash-es/trim.js'
 import sep from 'wsemi/src/sep.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { getIntervals, ANCHOR_SEC } from './intervals.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { checkPathRoot, checkPathName } from './checkPaths.mjs'
+import { isDataFile, statDataFile, readDataFile } from './fileState.mjs'
 import { ms2time, time2ms } from './timeZone.mjs'
 
 
@@ -81,6 +80,9 @@ let gridOpens = (startMs, endMs, interval) => {
 
 //GAP_FILE, 紀錄檔之檔名: 每個資料夾一個, 與分段CSV同夾(分段只讀'.csv', 此檔與其暫存檔'_gaps.json.<pid>-<時間>-<隨機>.tmp'皆不會被當成分段)
 let GAP_FILE = '_gaps.json'
+
+//MSG_READ_GAP, 讀不到紀錄檔(狀態、大小、內容)之固定訊息
+let MSG_READ_GAP = 'failed to read the gap record file'
 
 //fpGapsOf, 資料夾之紀錄檔路徑
 let fpGapsOf = (fd) => path.join(fd, GAP_FILE)
@@ -159,6 +161,7 @@ let parseTag = (tag, timeZone) => time2ms(`${tag.slice(0, 4)}-${tag.slice(4, 6)}
  * 讀並檢查某資料夾之紀錄檔(內部使用)。逐範圍檢查：檔頭(v為1、週期鍵、時區)；狀態；次數(正整數或非負整數且不超過上限)；時刻可解析(已標註者之markedAt亦然，暫無數據者為null)；tag為14位數字；自from起之n根皆於原生格線上且於該tag分段之請求起訖內(以算術判定，n過大即不合格而不逐根展開；有日光節約之時區之直接下載，分段起訖可比名目長度多1小時，故容許2小時餘裕)；to與from、n一致；全檔各範圍之根不重疊。檔案大小不得超過LIMIT_BYTES。
  * 檔案超過LIMIT_BYTES、或大括號之數量遠多於合法範圍之可能數量(以空物件灌滿之巨檔)者，於JSON.parse前即不合格。
  * 任何一項不合格(含給了expect而週期鍵或時區不符)即整檔視為無紀錄(回傳null；不拋錯、不提早標註；下次更新時以正確內容覆蓋或刪除)。
+ * 讀不到(狀態、大小、內容；權限、占用等)與不合格分開：拋固定訊息'failed to read the gap record file'(不帶路徑，系統錯誤碼設於err.code)，不回傳null(否則占用中之紀錄檔會被本次之紀錄覆寫或刪除，丟失累計)。
  *
  * @function parseGapFile
  * @param {String} fp - 紀錄檔路徑
@@ -166,13 +169,19 @@ let parseTag = (tag, timeZone) => time2ms(`${tag.slice(0, 4)}-${tag.slice(4, 6)}
  * @returns {Object|null} 回傳 { j, byTag }(j為檔頭，byTag為Map(tag -> 依起點排序之 [{ rg, o0 }])，rg為經正規化之範圍物件，o0為起點毫秒)，不存在或不合格時為null
  */
 let parseGapFile = (fp, expect = null) => {
+    if (!isDataFile(fp, MSG_READ_GAP)) {
+        return null
+    }
+    let st = statDataFile(fp, MSG_READ_GAP)
+    if (st === null || st.size > LIMIT_BYTES) {
+        return null
+    }
+    let text = readDataFile(fp, MSG_READ_GAP)
+    if (text === null) {
+        return null
+    }
     let j = null
     try {
-        if (!fsIsFile(fp) || fs.statSync(fp).size > LIMIT_BYTES) {
-            return null
-        }
-        let text = fs.readFileSync(fp, 'utf8')
-
         //大括號之數量(檔頭一個加各範圍各一個)遠多於合法範圍之可能數量者不合格
         let nBrace = 0
         for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) {
@@ -269,7 +278,7 @@ let sameRec = (a, b) => {
 
 /**
  * 開啟某資料夾之紀錄(內部使用，供saveData與aggregateData)。紀錄檔每個資料夾一個('_gaps.json')，本函數只讀檔一次(不存在時不讀)；各分段之紀錄依tag保存為範圍，只在需要逐根更新之分段才展開為逐根(barsOf)，其餘分段之範圍原樣保留(不展開、不重新換算時間字串)。
- * 讀取時之檢查見parseGapFile；不合格者整檔視為無紀錄(invalid為true)，於save時以正確內容覆蓋(無紀錄則刪除)。
+ * 讀取時之檢查見parseGapFile；不合格者整檔視為無紀錄(invalid為true)，於save時以正確內容覆蓋(無紀錄則刪除)；讀不到者拋固定訊息'failed to read the gap record file'(saveData於任何連網之前失敗)。
  * 有變動才寫(save)：先寫暫存檔(名稱不符紀錄檔之格式，不會被當成紀錄或分段)再改名，讀者不會讀到寫一半之檔；無任何'pending'與'nodata'之根時刪除紀錄檔(不存在則不動)。
  *
  * @function openGapStore
@@ -284,7 +293,7 @@ let openGapStore = (fd, meta) => {
     let byTag = new Map() //tag -> [{ rg, o0 }]
     let invalid = false
     let memo = new Map() //開盤毫秒 -> 時間字串(沿用檔內已有者, 免得每次重新換算)
-    if (fsIsFile(fp)) {
+    if (isDataFile(fp, MSG_READ_GAP)) {
         let p = parseGapFile(fp, meta)
         if (p === null) {
             invalid = true
@@ -480,7 +489,7 @@ let openGapStore = (fd, meta) => {
                 es.push(...byTag.get(tag))
             }
             if (es.length === 0) {
-                if (fsIsFile(fp)) {
+                if (isDataFile(fp, 'failed to delete the gap record file')) { //讀不到狀態者同刪除失敗而拋, 不得當成已刪除而清掉needWrite與invalid
                     chkFsResult(fsDeleteFileSafe(fp), 'failed to delete the gap record file') //占用類錯誤由wsemi有界重試(同步等待, 本套件為排程批次工具, 可接受); 失敗拋固定訊息(不帶路徑, 錯誤碼於err.code)
                 }
             }
@@ -565,14 +574,14 @@ let applyAttempt = (bars, a, go) => {
 }
 
 
-//readCsvOpens, 分段檔各列之開盤毫秒(不存在時為空); 各列依時序存放, 秋季重複之時段內之列不晚於前一列者即為第二次出現, 取較晚者
+//readCsvOpens, 分段檔各列之開盤毫秒(不存在時為空; 讀不到者拋固定訊息, 不得當成空而把既有各根登錄為缺根); 各列依時序存放, 秋季重複之時段內之列不晚於前一列者即為第二次出現, 取較晚者
 let readCsvOpens = (fp, timeZone) => {
     let s = new Set()
     let prev = -Infinity
-    if (!fsIsFile(fp)) {
+    if (!isDataFile(fp)) {
         return s
     }
-    for (let line of sep(fs.readFileSync(fp, 'utf8'), '\n')) {
+    for (let line of sep(readDataFile(fp), '\n')) { //讀取時已不存在(null)者sep回空陣列
         let t = trim(get(split(line, ','), 0, ''))
         let ms = time2ms(t, timeZone)
         if (Number.isFinite(ms)) {
@@ -589,14 +598,14 @@ let readCsvOpens = (fp, timeZone) => {
 
 /**
  * 讀取某資料夾之暫無數據('pending')與已標註缺根('nodata')之各根(讀該資料夾之紀錄檔'_gaps.json')，不連網、不寫檔。
- * 直接下載者folder為週期鍵(如'4hr')；合併者之基底為getIntervalPlan回傳之baseKey。紀錄檔不合格者整檔視為無紀錄。
+ * 直接下載者folder為週期鍵(如'4hr')；合併者之基底為getIntervalPlan回傳之baseKey。紀錄檔不合格者整檔視為無紀錄；讀不到紀錄檔(權限、占用等)者拋固定訊息'failed to read the gap record file'(不帶路徑，系統錯誤碼設於err.code)，不當成無紀錄。
  *
  * @function readGaps
  * @param {String} fdData - 儲存的根資料夾路徑(同saveData之opt.fdData)；非空字串且不含NUL
  * @param {String} name - 資料名稱分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} type - 資料類型分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} folder - 資料夾名(週期鍵或baseKey)；儲存路徑之一段(單一資料夾名，規則同saveData)
- * @returns {Array} 回傳陣列，各元素為 { tag, from, to, n, state, validCount, firstValid, lastValid, lastKind, lastHttpStatus, lastCode, uncounted, lastUncountedKind, markedAt }，依分段與起點排序，資料夾或紀錄檔不存在、或紀錄檔不合格時為空陣列
+ * @returns {Array} 回傳陣列，各元素為 { tag, from, to, n, state, validCount, firstValid, lastValid, lastKind, lastHttpStatus, lastCode, uncounted, lastUncountedKind, markedAt }，依分段與起點排序，資料夾或紀錄檔不存在、或紀錄檔不合格時為空陣列；讀不到紀錄檔時拋錯
  * @example
  *
  * import { readGaps } from './src/gaps.mjs'

@@ -55,7 +55,7 @@ let METRICS_STORE = {
  * @param {String} fp - 月檔路徑
  * @param {String} tag - 月之tag(檔名去副檔名)
  * @param {String} timeZone - 時區
- * @returns {Object|null} 合格時回傳 { tag, lines, rows }，lines為各列(去CR)，rows為各列之 { time, timeMs, values }；不合格或不存在時回傳null
+ * @returns {Object|null} 合格時回傳 { tag, lines, rows }，lines為各列(去CR)，rows為各列之 { time, timeMs, values }；不合格或不存在時回傳null；讀不到(權限、占用等)時拋固定訊息(見parseMonthFile)
  */
 let parseMetricsFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, METRICS_STORE)
 
@@ -66,6 +66,7 @@ let parseMetricsFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * 續抓：由新到舊找第一個合格之月檔(見parseMetricsFile)，自其末列之時刻(含；所在之UTC日之檔重新請求)至現在(無合格之月檔時自opt.dayStart之00:00起)，逐UTC日請求(見fetchMetricsDays；尚未結束之日不請求)；取得之各列依所屬之月併入，寫入前重讀該月檔、只加既有者所無之時刻，以寫暫存檔再改名之方式覆寫；無新列之月不寫(不改修改時間)。
  * 完整性：請求之各日皆取得合格之日檔或無檔(HTTP 404)即為取完(complete為true)；無檔之日列於missingDays(不算失敗；其後之日取得時，續抓之起點越過該日，該日不再請求)。某日失敗時，其前之各日照存、complete為false並列於failed，下次自新的末筆續抓；寫檔失敗時不再寫其後之月(免得留下中間缺月)。
  * 不合格之月檔：比合格之最新月檔新者視為不存在(自合格者之末列重抓，有新列即覆寫)；本次取完、取得至少一列且該月整月在請求之起點之後而無任何列者，刪除該檔。較舊者不檢查(readMetrics讀取時檢查並拋錯)。手動重置：刪除資料夾(下次自dayStart重抓)，或刪除自某月起之全部月檔(下次自剩餘之末列續抓)；只刪中間之月檔不會被補回。
+ * 讀不到既有之月檔(權限、占用、開檔數過多等)之處置同saveFunding：找續抓之起點時於任何連網前以固定訊息拒絕，寫入前重讀時同寫檔失敗，刪除前重讀時不刪除；既有之月檔皆不動。
  * 月檔之續抓、併入、原子寫入與刪除為monthStore.mjs之單一實作(與saveFunding共用)。
  * 不使用K線之缺根紀錄('_gaps.json')：日檔之無檔不標註、不寫紀錄檔。
  *
@@ -163,7 +164,7 @@ let saveMetrics = async (name, type, endpoint, symbol, opt = {}) => {
 
 /**
  * 讀取已存之metrics(saveMetrics之資料夾'<fdData>/<name>/<type>/metrics/'之各月檔)，不連網、不寫檔。
- * 逐檔檢查(見parseMetricsFile；各列須在其月之內，故跨檔亦遞增)；任一月檔不合格即拋錯(訊息含檔名；處置：刪除該檔及其後之全部月檔，再以saveMetrics續抓)。
+ * 逐檔檢查(見parseMetricsFile；各列須在其月之內，故跨檔亦遞增)；任一月檔不合格即拋錯(訊息含檔名；處置：刪除該檔及其後之全部月檔，再以saveMetrics續抓)；讀不到資料夾或月檔(權限、占用等)即拋固定訊息(同saveMetrics；檔案不必刪除，恢復可讀後再讀)。
  * 一次讀入全部月檔(2020-09起約66萬筆；不提供期間篩選，要部分期間者讀入後自行篩選)。
  *
  * @function readMetrics

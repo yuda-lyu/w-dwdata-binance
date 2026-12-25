@@ -6,11 +6,11 @@ import split from 'lodash-es/split.js'
 import trim from 'lodash-es/trim.js'
 import join from 'lodash-es/join.js'
 import sep from 'wsemi/src/sep.mjs'
-import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { getIntervals, ANCHOR_SEC } from './intervals.mjs'
 import { ensureFolder } from './folders.mjs'
+import { isDataFile, statDataFile, readDataFile } from './fileState.mjs'
 import { openGapStore } from './gaps.mjs'
 import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
 
@@ -101,6 +101,7 @@ let mergeRows = (rows) => {
  * 將基底週期之分段檔合併為目標週期之分段檔，各根以timeZone(固定偏移)之界線起訖，供saveData於合併時使用。
  * 目標之分段同目標週期鍵之分段(自dayStart 00:00起每段hourInterval小時)；分段檔不存在、根數少於該段應有根數、為最新分段、或所需之基底分段檔之修改時間晚於該分段檔者重算，其餘沿用(以外部方式改動基底分段檔而未令其修改時間晚於合併分段檔者不會重算，刪除該合併分段檔即可強制重算)。
  * 某目標根之基底各根須齊全且皆已定稿(基底所在分段檔之修改時間不早於該基底根之名目收棒加寬限)，否則不輸出該根並記入missing：reason為'open'(目標根尚未收棒加寬限)、'gap'(基底根缺漏)、'invalidBase'(基底根之數值欄無法解析)或'notFinal'(基底根擷取於其收棒前)；早於最早一根基底資料之目標根不列入(上市前)，但缺之基底根所在之分段本次請求失敗者列入(不能當成上市前；該失敗為有效觀察而已有紀錄者亦然)。
+ * 讀不到基底分段檔、既有之合併分段檔(權限、占用、開檔數過多等；與檔案不存在分開)即拋固定訊息'failed to read the state of a data file'(狀態)或'failed to read a data file'(內容)，未給opt.gapStore而讀不到基底資料夾之紀錄檔者拋'failed to read the gap record file'(皆不帶路徑，系統錯誤碼設於err.code)：不當成缺漏而以較少之根重寫合併檔；已寫成之較早合併檔保留，下次依上述規則重算。
  *
  * @function aggregateData
  * @param {Object} opt - 設定參數
@@ -150,10 +151,10 @@ let aggregateData = (opt) => {
     let fpBase = (j) => `${fdBase}/${tagOf(t0 + j * LB)}.csv`
     let statBase = (j) => {
         let fp = fpBase(j)
-        if (!fsIsFile(fp)) {
+        if (!isDataFile(fp)) {
             return null
         }
-        return fs.statSync(fp).mtimeMs
+        return get(statDataFile(fp), 'mtimeMs', null)
     }
     let loadBase = (j) => {
         if (cache.has(j)) {
@@ -161,10 +162,12 @@ let aggregateData = (opt) => {
         }
         let fp = fpBase(j)
         let r = { exists: false, mtimeMs: 0, rows: new Map(), fp }
-        if (fsIsFile(fp)) {
+        let st = isDataFile(fp) ? statDataFile(fp) : null
+        let text = st === null ? null : readDataFile(fp)
+        if (text !== null) {
             r.exists = true
-            r.mtimeMs = fs.statSync(fp).mtimeMs
-            for (let line of sep(fs.readFileSync(fp, 'utf8'), '\n')) {
+            r.mtimeMs = st.mtimeMs
+            for (let line of sep(text, '\n')) {
                 let cols = map(split(line, ','), trim)
                 if (cols.length >= 11) {
                     r.rows.set(parseTime(cols[0]), cols)
@@ -202,10 +205,10 @@ let aggregateData = (opt) => {
 
     //readAgg, 讀既有之合併分段檔各列
     let readAgg = (fp) => {
-        if (!fsIsFile(fp)) {
+        if (!isDataFile(fp)) {
             return []
         }
-        return sep(fs.readFileSync(fp, 'utf8'), '\n')
+        return sep(readDataFile(fp), '\n') //讀取時已不存在(null)者sep回空陣列
     }
 
     let segments = []
@@ -228,7 +231,7 @@ let aggregateData = (opt) => {
         let fpAgg = `${fdAgg}/${tag}.csv`
 
         //是否重算
-        let redo = k === kLatest || !fsIsFile(fpAgg)
+        let redo = k === kLatest || !isDataFile(fpAgg)
         let rowsOld = null
         if (!redo) {
             rowsOld = readAgg(fpAgg)
@@ -236,8 +239,12 @@ let aggregateData = (opt) => {
                 redo = true
             }
         }
+
+        //stAgg, 沿用者之狀態; 檢查後已不存在者重算
+        let stAgg = redo ? null : statDataFile(fpAgg)
+        redo = stAgg === null
         if (!redo) {
-            let mtAgg = fs.statSync(fpAgg).mtimeMs
+            let mtAgg = stAgg.mtimeMs
             let jFrom = jOf(opens[0])
             let jTo = jOf(opens[opens.length - 1] + t - 1)
             for (let j = jFrom; j <= jTo; j++) {

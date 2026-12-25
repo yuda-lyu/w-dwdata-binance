@@ -67,7 +67,7 @@ let FUNDING_STORE = {
  * @param {String} fp - 月檔路徑
  * @param {String} tag - 月之tag(檔名去副檔名)
  * @param {String} timeZone - 時區
- * @returns {Object|null} 合格時回傳 { tag, lines, rows }，lines為各列(去CR)，rows為各列之 { time, timeMs, rateText, markText, rateType }；不合格或不存在時回傳null
+ * @returns {Object|null} 合格時回傳 { tag, lines, rows }，lines為各列(去CR)，rows為各列之 { time, timeMs, rateText, markText, rateType }；不合格或不存在時回傳null；讀不到(權限、占用等)時拋固定訊息(見parseMonthFile)
  */
 let parseFundingFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, FUNDING_STORE)
 
@@ -78,6 +78,7 @@ let parseFundingFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * 續抓：由新到舊找第一個合格之月檔(見parseFundingFile)，自其末筆之時刻(含，同一時刻之其餘費率種類不遺漏)請求至現在(無合格之月檔時自opt.dayStart之00:00起)；取得之各筆依所屬之月併入，寫入前重讀該月檔、只加既有者所無之筆(依時刻與費率種類)，以寫暫存檔再改名之方式覆寫；無新筆之月不寫(不改修改時間)。
  * 完整性(取代K線之筆數與缺根判定；結算之間隔不固定且時刻常晚於整點，無法得知應有之筆數)：各頁之各筆時刻不遞減且在請求之起訖內(否則為不合格之回應而重試)、首頁自已存之末筆時刻起(與已存者銜接)、下一頁自前一頁末筆時刻起(頁與頁之間不遺漏)、某頁不足上限即為取完(complete為true)。任一頁失敗時，已取得之各頁(自起點起連續無缺)照存、complete為false並列於failed，下次自新的末筆續抓。寫檔失敗時不再寫其後之月(免得留下中間缺月)，下次自已寫成之末筆續抓。
  * 不合格之月檔：比合格之最新月檔新者視為不存在(自合格者之末筆重抓，有新筆即覆寫)；本次取完、取得至少一筆且該月整月在請求之起點之後而無任何筆者，刪除該檔(交易所該月無資料)。較舊者不檢查(readFunding讀取時檢查並拋錯)。手動重置：刪除資料夾(下次自dayStart重抓)，或刪除自某月起之全部月檔(下次自剩餘之末筆續抓)；只刪中間之月檔不會被補回。
+ * 讀不到既有之月檔(權限、占用、開檔數過多等；與檔案不存在、內容不合格分開)：找續抓之起點時讀不到者，於任何連網前以固定訊息'failed to read the data folder'(列舉)、'failed to read the state of a data file'(狀態)或'failed to read a data file'(內容)拒絕(不帶路徑，系統錯誤碼設於err.code)；寫入前重讀時讀不到者同寫檔失敗；刪除前重讀時讀不到者不刪除。既有之月檔皆不動，恢復可讀後之下次呼叫自行補齊。
  * 月檔之續抓、併入、原子寫入與刪除為monthStore.mjs之單一實作(與saveMetrics共用)。
  * 不使用K線之缺根紀錄('_gaps.json'、pending、nodata)：資金費率之「沒有」無法與「尚未結算」或「間隔改變」區分，故不標註、不寫紀錄檔。
  * dayStart只決定首次之起點；變更timeZone時既有月檔之時間字串不符而皆不合格，取完時依新時區自dayStart重抓覆寫(早於dayStart之月檔不動；建議改用新的fdData)。
@@ -171,7 +172,7 @@ let saveFunding = async (name, type, endpoint, symbol, opt = {}) => {
 
 /**
  * 讀取已存之資金費率(saveFunding之資料夾'<fdData>/<name>/<type>/fundingRate/'之各月檔)，不連網、不寫檔。
- * 逐檔檢查(見parseFundingFile；各列須在其月之內，故跨檔亦不遞減)；任一月檔不合格即拋錯(訊息含檔名；處置：刪除該檔及其後之全部月檔，再以saveFunding續抓)。
+ * 逐檔檢查(見parseFundingFile；各列須在其月之內，故跨檔亦不遞減)；任一月檔不合格即拋錯(訊息含檔名；處置：刪除該檔及其後之全部月檔，再以saveFunding續抓)；讀不到資料夾或月檔(權限、占用等)即拋固定訊息(同saveFunding；檔案不必刪除，恢復可讀後再讀)。
  *
  * @function readFunding
  * @param {String} fdData - 儲存的根資料夾路徑(同saveFunding之opt.fdData)；非空字串且不含NUL
