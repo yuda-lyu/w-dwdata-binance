@@ -590,7 +590,7 @@ describe('api-metrics', function() {
         assert.deepStrictEqual(r.segments, [])
         assert.deepStrictEqual(r.failed, [{ ts: '2024-01-30T00:00:00', te: isoIn(startNow, 480), kind: 'saveError', httpStatus: null, code: null, attempts: 0, day: null }])
         //W42: 印出寫檔失敗(月檔名稱不含根資料夾之路徑)
-        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not save file')), ['can not save file BTC/metrics/metrics/20240101000000.csv (Error)'])
+        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not save file')), ['can not save file BTC/metrics/metrics/20240101000000.csv (Error EISDIR)'])
         assert.strictEqual(fs.existsSync(path.join(fd, '20240201000000.csv')), false, '其後之月不寫')
         assert.deepStrictEqual(fs.readdirSync(fd).filter((n) => n.endsWith('.tmp')), [], '不留暫存檔')
         fs.rmSync(path.join(fd, '20240101000000.csv'), { recursive: true })

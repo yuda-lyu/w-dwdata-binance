@@ -881,7 +881,7 @@ describe('api-funding', function() {
         let feb1 = SERIES.find((v) => isoIn(v.fundingTime, 480) >= '2020-02')
         assert.deepStrictEqual(r.failed, [{ ts: isoIn(feb1.fundingTime, 480), te: isoIn(startNow, 480), kind: 'saveError', httpStatus: null, code: null, attempts: 0, page: null }])
         //W42: 印出寫檔失敗(月檔名稱不含根資料夾之路徑)
-        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not save file')), ['can not save file BTC/funding/fundingRate/20200201000000.csv (Error)'])
+        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not save file')), ['can not save file BTC/funding/fundingRate/20200201000000.csv (Error EISDIR)'])
         assert.strictEqual(fs.existsSync(path.join(fd, '20200301000000.csv')), false, '其後之月不寫')
         assert.deepStrictEqual(fs.readdirSync(fd).filter((n) => n.endsWith('.tmp')), [], '不留暫存檔')
         fs.rmSync(path.join(fd, '20200201000000.csv'), { recursive: true })
@@ -894,7 +894,7 @@ describe('api-funding', function() {
         logs = []
         r = await quiet(() => saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData }))
         assert.strictEqual(r.complete, true)
-        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not remove file')), ['can not remove file BTC/funding/fundingRate/20200501000000.csv (Error)'])
+        assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not remove file')), ['can not remove file BTC/funding/fundingRate/20200501000000.csv (Error EISDIR)'])
     })
 
     it('F13 無資料(上市前): 不建資料夾、不寫檔, added 0 且 complete 為 true', async function() {

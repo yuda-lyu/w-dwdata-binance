@@ -135,8 +135,8 @@ describe('unit-monthStore', function() {
             let rows = [side.newOf(t('2024-02-05T00:00:00'), 1), side.newOf(t('2024-03-05T00:00:00'), 2)]
             let sc = ms.scanMonths(fd, TZ, store)
             let { r: w, outs } = capture(() => ms.saveMonthRows(fd, rows, TZ, store, sc, t('2024-02-01T00:00:00'), true))
-            //W42: 固定前綴、月檔名稱(不含根資料夾之路徑)與錯誤類別, 不印原始訊息與堆疊(本例之錯誤無代碼; 有代碼者見MS12)
-            assert.deepStrictEqual(outs, [`can not save file unit-monthStore/${side.label}/ms4/${FEB}.csv (Error)`])
+            //W42: 固定前綴、月檔名稱(不含根資料夾之路徑)與錯誤類別及代碼(目標為資料夾者由wsemi給EISDIR), 不印原始訊息與堆疊
+            assert.deepStrictEqual(outs, [`can not save file unit-monthStore/${side.label}/ms4/${FEB}.csv (Error EISDIR)`])
             assert.deepStrictEqual([w.saveError, w.saveErrorMs, w.segments, fs.existsSync(path.join(fd, `${MAR}.csv`))], [true, t('2024-02-05T00:00:00'), [], false])
             fs.rmSync(path.join(fd, `${FEB}.csv`), { recursive: true })
             fs.writeFileSync(path.join(fd, `${FEB}.csv`), 'garbage', 'utf8')

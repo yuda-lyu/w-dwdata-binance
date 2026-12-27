@@ -1009,8 +1009,8 @@ describe('api-saveDataGaps', function() {
         finally {
             console.log = log
         }
-        //W42: 檔案名稱之相對部分與錯誤類別, 不帶根資料夾之路徑、原始訊息與堆疊
-        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file') >= 0), ['can not save file S24/price/4hr/_gaps.json (Error)'])
+        //W42: 檔案名稱之相對部分與錯誤類別及代碼(目標為資料夾者由wsemi給EISDIR), 不帶根資料夾之路徑、原始訊息與堆疊
+        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file') >= 0), ['can not save file S24/price/4hr/_gaps.json (Error EISDIR)'])
         assert.deepStrictEqual(r.gaps.map((v) => [v.tag, v.from, v.state]), [[tagOf(0), fmt(GAP), 'pending']])
         assert.deepStrictEqual(listTree(fdOf('S24')), [`${tagOf(0)}.csv`, `${tagOf(1)}.csv`, '_gaps.json'])
         assert.strictEqual(fs.statSync(gpOf('S24')).isDirectory(), true)
@@ -1126,7 +1126,7 @@ describe('api-saveDataGaps', function() {
         fs.rmSync(fpOf('S27b', 1))
         fs.mkdirSync(fpOf('S27b', 1))
         w = await faultRun([{ fn: 'readFileSync', fp: fpOf('S27b', 0), code: 'EPERM', from: 2 }], () => run('S27b', ds))
-        assert.deepStrictEqual([w.hits, w.err.message, w.outs], [[1], 'failed to write the segment file', [`can not save file S27b/price/4hr/${tagOf(1)}.csv (Error)`, line('read', tagOf(0), 'EPERM')]])
+        assert.deepStrictEqual([w.hits, w.err.message, w.outs], [[1], 'failed to write the segment file', [`can not save file S27b/price/4hr/${tagOf(1)}.csv (Error EISDIR)`, line('read', tagOf(0), 'EPERM')]])
     })
 
     it('S28 判定是否須下載時讀不到舊分段檔之狀態: 以固定訊息 reject, 該段不請求、不覆寫(不得當成 notExist 而整段重抓); 恢復後不重抓', async function() {

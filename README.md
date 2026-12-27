@@ -336,6 +336,11 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
         - 直接呼叫 `readGaps` 者須處理拋錯；`saveData`、`saveFunding`、`saveMetrics` 之呼叫端須處理 reject(下一次執行即補做，不需刪檔或清理)。
         - 同一檔案一直讀不到(例如權限設定有誤)者，每次執行皆會失敗，須先排除其原因。
         - 以 `invalid funding file`、`invalid metrics file` 或 console 文字判讀錯誤者，加上本條之訊息。
+- **檔案或資料夾種類不合者帶錯誤碼**(晚於 1.0.109；`wsemi` 1.9.128 起；皆能正常讀寫時，請求、檔案、console 輸出與回傳皆不變)：
+    - 分段檔、合併分段檔、月檔、缺根紀錄檔之位置為資料夾而寫不進或刪不掉者：`err.code` 為 `EISDIR`，console 訊息之括號內隨之由 `(Error)` 改為 `(Error EISDIR)`，例 `can not save file BTC/price/1hr/20260801000000.csv (Error EISDIR)`。原無代碼。
+    - 數據資料夾之位置為一般檔案或懸空連結者：`failed to create the data folder` 之 `err.code` 為 `ENOTDIR`。原無代碼。
+    - 數據資料夾之狀態讀不到(例如無權限)者：於任何請求之前以 `failed to create the data folder` 失敗，系統錯誤碼在 `err.code`。原照常往下執行。
+    - 須配合：以「沒有 `code`」判讀上列情形，或逐字比對 console 訊息者，改依訊息或代碼判讀。
 
 ## Funding rate history
 

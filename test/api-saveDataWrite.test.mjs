@@ -183,13 +183,13 @@ describe('api-saveDataWrite', function() {
         let logs = []
         await quiet(async (lg) => {
             logs = lg
-            await assert.rejects(saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw3')), (err) => err.message === SAVE_MSG && !err.message.includes('sw3') && err.code === undefined)
+            await assert.rejects(saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw3')), (err) => err.message === SAVE_MSG && !err.message.includes('sw3') && err.code === 'EISDIR')
         })
         assert.deepStrictEqual(reqs.map((q) => q.startTime), [segStart(2), segStart(1), segStart(0)], '其餘分段照常請求')
         assert.deepStrictEqual(csvs(fd).filter((n) => fs.statSync(path.join(fd, n)).isFile()), [`${tagOf(0)}.csv`, `${tagOf(2)}.csv`], '已寫成之分段保留')
         assert.ok(fs.statSync(path.join(fd, `${tagOf(1)}.csv`)).isDirectory(), '占用之資料夾不被動')
-        //W42: log之內容為檔案名稱之相對部分與錯誤類別(此情形無錯誤碼), 不帶根資料夾之路徑
-        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file') >= 0), [`can not save file BTC/price/4hr/${tagOf(1)}.csv (Error)`])
+        //W42: log之內容為檔案名稱之相對部分與錯誤類別及代碼(目標為資料夾者由wsemi給EISDIR), 不帶根資料夾之路徑
+        assert.deepStrictEqual(logs.filter((v) => v.indexOf('can not save file') >= 0), [`can not save file BTC/price/4hr/${tagOf(1)}.csv (Error EISDIR)`])
         assert.deepStrictEqual(others(fd), [], '不留暫存檔')
         //解除後補齊
         fs.rmdirSync(path.join(fd, `${tagOf(1)}.csv`))
