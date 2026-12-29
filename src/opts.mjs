@@ -53,18 +53,8 @@ let getNetReader = (fn, opt) => {
 
 //以下三者為時間下限1970-01-01T00:00:00Z之單一判定(內部使用; K線、資金費率、metrics各公開入口之opt.dayStart、timeStart、timeEnd共用; 幣安之startTime、endTime為自此起算之毫秒, 更早者無效): 文字判定與換算判定皆須通過
 
-//reYearHead, 起首之年份: 四位數字(本套件文件之寫法, 由dayjs解析)或±六位(ISO擴充年份)
-let reYearHead = /^\s*([+-]\d{6}|\d{4})/
-
-//reYearIn, 其他寫法(由原生Date解析, 例如'Nov 14 2023'、'11/14/2023')之獨立四位數字
-let reYearIn = /(?<!\d)\d{4}(?!\d)/g
-
-//isTimeText, 文字判定(先於時間函式庫解析): 帶四位數之年份且不早於1970. dayjs把0000~0099年解為1900~1999, 原生解析亦把'Jan 2 0010'解為2010年、為無年份者自行補年, 使用之值會與給定者不同
-let isTimeText = (v) => {
-    let m = reYearHead.exec(v)
-    let ys = m ? [m[1]] : (v.match(reYearIn) || [])
-    return ys.some((y) => Number(y) >= 1970)
-}
+//isTimeText, 文字判定: 起首四位數字之年份不早於1970(各呼叫端已先以isday、istime或isTimeInput判定寫法, 起首必為四位數字之年份)
+let isTimeText = (v) => Number(v.slice(0, 4)) >= 1970
 
 //isTimeMs, 換算判定: 依該入口之時區換算所得之毫秒不為負(無法解析者為NaN, 亦不通過)
 let isTimeMs = (ms) => ms >= 0
@@ -89,39 +79,6 @@ let isDayStart = (v, timeZone) => {
 }
 
 
-//reDayjsParse, dayjs解析時間字串之正規式(同dayjs之REGEX_PARSE; 字串不以Z結尾且符合者, 各欄之值直接交給Date之建構子, 超出範圍者靜默進位)
-let reDayjsParse = /^(\d{4})[-/]?(\d{1,2})?[-/]?(\d{0,2})[Tt\s]*(\d{1,2})?:?(\d{1,2})?:?(\d{1,2})?[.:]?(\d+)?$/
-
-/**
- * 時間字串之各欄是否為存在之日期與時刻(內部使用；downloadData之timeStart、timeEnd用)：dayjs會把超出範圍之欄靜默進位(如'2024-02-30'成03-01、月'00'成前一年12月、時'24'成次日)，使請求之起訖與給定者不同，故於進位前先判。
- * 只判dayjs以正規式拆欄之寫法(月1~12、日1~當月天數、時0~23、分0~59、秒0~59)；以Z結尾者與不符正規式者(如'Nov 14 2023')由原生Date解析，不存在者為Invalid Date，由其後之換算判定(isTimeMs)拒絕，此處回傳true。
- *
- * @function isExistTime
- * @param {String} v - 時間字串
- * @returns {Boolean} 回傳各欄是否未超出範圍
- */
-let isExistTime = (v) => {
-    if (typeof v !== 'string' || /Z$/i.test(v)) {
-        return true
-    }
-    let m = reDayjsParse.exec(v)
-    if (m === null) {
-        return true
-    }
-    let year = Number(m[1])
-    let month = m[2] === undefined ? 1 : Number(m[2])
-    let day = m[3] === undefined || m[3] === '' ? 1 : Number(m[3])
-    let hour = m[4] === undefined ? 0 : Number(m[4])
-    let minute = m[5] === undefined ? 0 : Number(m[5])
-    let second = m[6] === undefined ? 0 : Number(m[6])
-    if (month < 1 || month > 12) {
-        return false
-    }
-    let daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate() //Date.UTC(y, m, 0)為第m月(1起算)之最後一日
-    return day >= 1 && day <= daysInMonth && hour <= 23 && minute <= 59 && second <= 59
-}
-
-
 //TIME_SYNC_DEF, 同步間隔(毫秒)之預設
 let TIME_SYNC_DEF = 60 * 1000
 
@@ -137,5 +94,5 @@ let readTimeSyncInterval = (rd) => {
 }
 
 
-export { getReader, getNetReader, isTimeText, isExistTime, isTimeMs, isDayStart, readTimeSyncInterval }
+export { getReader, getNetReader, isTimeText, isTimeMs, isDayStart, readTimeSyncInterval }
 export default getReader

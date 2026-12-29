@@ -180,23 +180,31 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 - **不同基底之結果可能不同**：交易所於少數維護日各週期之資料不一致(實測溢價指數由 `8hr` 與由 `4hr` 合併之台北日線，2020 ~ 2026 年約 10 日不等，多為筆數欄；價格無此現象)。需與既有資料可比、或要長期穩定者，請明給 `aggregateFrom`(基底週期鍵)。
 - **價格與溢價指數須同基底同界線**：請以相同之 `aggregateFrom`(或同一個基底週期鍵)與 `timeZone`、`dayStart` 呼叫，並比對兩者回傳之 `aggregate.key`(或 `getIntervalPlan(...).key`)是否相同。
 - 須合併時 `timeZone` 須為固定偏移(每根等長，不提供 23 或 25 小時之日)：有日光節約時間、或於 `dayStart` 至現在後 1 年內改過偏移之時區拋 `invalid opt.timeZone: must be a fixed-offset time zone without daylight saving time, ...`，請改給固定偏移(如 `'Etc/GMT+5'`、`'Etc/GMT-8'`；執行環境之 Intl 支援偏移字串時亦可 `'-05:00'`、`'+08:00'`)。`'auto'` 而原生格線於各偏移下皆對齊者(例：有日光節約之時區之 `3m`、`1hr`)為直接下載，不要求固定偏移，但於日光節約回撥之一小時內，時間標示會重複。偏移須為 0 或絕對值至少 30 分(`invalid opt.timeZone: must be zero or a UTC offset of at least 30 minutes`)；時區須為執行環境可辨識之 IANA 時區名(`invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. 'Etc/GMT-8'`)。
-- 時間標示、檔名與請求之起訖只依 `timeZone`，與執行主機之時區(含其日光節約時間)無關。例外：`downloadData` 之 `timeStart`、`timeEnd` 以英文月名等須由執行環境之 `Date` 解析、又未帶時區之寫法(如 `'Nov 14 2023'`)給定時，依主機時區解讀；請用 `YYYY-MM-DDTHH:mm:ss`。
-- `timeZone` 有日光節約時間者，秋季重複之一小時內之時間字串(`timeStart`、`timeEnd`、`dayStart` 之 00:00、分段之起點)恆取較早者，與執行之季節無關。直接下載之各分段為「本段起點至下一段起點」，故切換日之資料不缺、不重複：秋季之分段多出該小時之根(兩次出現之時間標示相同，依時序排列)，春季整段落在跳過之時段者沒有內容而不請求。該小時第二次出現之根缺漏時不列於 `gaps`(`gaps` 以時間字串記各根，無法與第一次出現分辨)，該段每次執行皆重抓；兩次出現須分辨者請改用 `'UTC'` 或固定偏移之時區。
+- 時間標示、檔名與請求之起訖只依 `timeZone`，與執行主機之時區(含其日光節約時間)無關。
+- `downloadData` 之 `timeStart`、`timeEnd` 收下列寫法(日期與時刻間之 `T` 可為一個空白)，其餘(如 `'2023/11/14'`、`'Nov 14 2023'`)與不存在之日期或時刻(如 `'2024-02-30'`、`'24:00'`；次日 0 時請寫次日之 `00:00`)於任何請求之前拒絕。範圍為 1970-01-01T00:00:00Z 至 9999-12-31T23:59:59.999Z，文字之年份亦不得早於 1970。
+
+| 寫法 | 例 | 解讀 |
+|---|---|---|
+| `YYYY-MM-DD` | `'2024-01-01'` | `opt.timeZone` 之該日 00:00 |
+| `YYYY-MM-DDTHH:mm`、`YYYY-MM-DDTHH:mm:ss`、`YYYY-MM-DDTHH:mm:ss.SSS` | `'2024-01-01T08:00:00'` | `opt.timeZone` 之時刻 |
+| 上列時刻之尾端加 `Z` 或 `±hh:mm` | `'2024-01-01T00:00:00Z'`、`'2024-01-01T08:00:00+08:00'` | 依其時差，與 `opt.timeZone` 無關 |
+
+- `timeZone` 有日光節約時間者，秋季重複之一小時內之時間字串(`timeStart`、`timeEnd`、`dayStart` 之 00:00、分段之起點)恆取較早者，與執行之季節無關(`downloadData` 要指定較晚者請帶時差，如 `'2024-11-03T01:30:00-05:00'`)；春季跳過之時刻往後推移該時段之長度。直接下載之各分段為「本段起點至下一段起點」，故切換日之資料不缺、不重複：秋季之分段多出該小時之根(兩次出現之時間標示相同，依時序排列)，春季整段落在跳過之時段者沒有內容而不請求。該小時第二次出現之根缺漏時不列於 `gaps`(`gaps` 以時間字串記各根，無法與第一次出現分辨)，該段每次執行皆重抓；兩次出現須分辨者請改用 `'UTC'` 或固定偏移之時區。
 
 ## Retry, pending data and missing bars
 
 抓與用分開：本套件只負責抓、重試與標註「交易所沒有這根」；遇缺數據時怎麼用(略過、不下單等)由使用端決定。
 
-- **重試**：每段之請求失敗時重試 `opt.retryTimes`(預設 3)次，第 i 次前等 `opt.timeRetry × 3^(i−1)` 毫秒(預設 1、3、9 秒，每次不超過 `opt.timeRetryMax`，預設 60 秒)；單一請求逾時 `opt.timeRequest`(預設 30 秒，原無逾時而可永久卡住)。重試之情形：連線錯誤、逾時、HTTP 5xx、429(有 `Retry-After` 且不超過 `timeRetryMax` 時依之：收非負整數秒，或 HTTP 日期之三種標準寫法 `Sun, 06 Nov 1994 08:49:37 GMT`、`Sunday, 06-Nov-94 08:49:37 GMT`、`Sun Nov  6 08:49:37 1994`；有多個值時只看第一個；不合格式或日期不存在者視為未給)、403、HTTP 2xx 而回應非陣列；400 與其餘 4xx 不重試。請求成功時不多送請求、不多等待。公開之 `downloadData` 亦重試(回傳值之型別不變)。
+- **重試**：每段之請求失敗時重試 `opt.retryTimes`(預設 3)次，第 i 次前等 `opt.timeRetry × 3^(i−1)` 毫秒(預設 1、3、9 秒，每次不超過 `opt.timeRetryMax`，預設 60 秒)；單一請求逾時 `opt.timeRequest`(預設 30 秒，原無逾時而可永久卡住)。重試之情形：連線錯誤、逾時、HTTP 5xx、429(有 `Retry-After` 且不超過 `timeRetryMax` 時依之：收非負整數秒，或 HTTP 日期之三種標準寫法 `Sun, 06 Nov 1994 08:49:37 GMT`、`Sunday, 06-Nov-94 08:49:37 GMT`、`Sun Nov  6 08:49:37 1994`；有多個值時只看第一個；不合格式或日期不存在者視為未給)、403、HTTP 2xx 而回應無效；400 與其餘 4xx 不重試。有效回應為陣列且各列皆合格(空陣列亦有效)：每列至少 11 欄，開盤與收盤時間為毫秒時間戳，開高低收量為數字，其餘四欄(成交金額、筆數、主動買入量與額)不為空；任一列不合格即整個回應無效。請求成功時不多送請求、不多等待。公開之 `downloadData` 亦重試(回傳值之型別不變)。
 - **停止本次執行之後續請求**(續送會延長封鎖或白等)：418(IP 封鎖)；429 之 `Retry-After` 超過上限或用盡重試；403(防火牆封鎖)用盡重試；連續 `opt.netFailTimes`(預設 3，0 為不停止)段皆為連線層失敗(連線錯誤、逾時)。未送之段列入 `failed`(`attempts: 0`)。
 - **每次嘗試之分類**(以根為單位)：應有之根 = 分段請求起訖內之 UTC 原生格點且已收棒加寬限者(名目收棒 + `timeGrace` ≤ 該次請求前之時刻)。
 
 | 該次嘗試 | 該根 |
 |---|---|
-| HTTP 2xx 陣列且含該根 | 有數據(清除其紀錄) |
-| HTTP 2xx 陣列而不含該根(含空陣列) | 有效觀察(`lastKind: 'missing'`) |
-| HTTP 4xx/5xx(400、403、418、429 除外)，且同一 K 線端點於本次執行對別的分段回過 2xx 陣列 | 有效觀察(`lastKind: 'httpError'`) |
-| 同上而本次沒有任何 2xx 陣列回應(例：只下載單一分段而該段回錯誤、端點路徑有誤而一律 404)；連線錯誤、逾時；400(參數錯誤)、403、418、429；2xx 而回應非陣列；3xx 等其餘非 2xx(如代理之轉址頁面) | 不算觀察(只累計既有紀錄之 `uncounted`) |
+| HTTP 2xx 有效回應且含該根 | 有數據(清除其紀錄) |
+| HTTP 2xx 有效回應而不含該根(含空陣列) | 有效觀察(`lastKind: 'missing'`) |
+| HTTP 4xx/5xx(400、403、418、429 除外)，且同一 K 線端點於本次執行對別的分段回過 2xx 有效回應 | 有效觀察(`lastKind: 'httpError'`) |
+| 同上而本次沒有任何 2xx 有效回應(例：只下載單一分段而該段回錯誤、端點路徑有誤而一律 404)；連線錯誤、逾時；400(參數錯誤)、403、418、429；2xx 而回應無效；3xx 等其餘非 2xx(如代理之轉址頁面) | 不算觀察(只累計既有紀錄之 `uncounted`) |
 
 - **標註缺根**：有效觀察(每次執行每根至多 1 次)累計 ≥ `opt.noDataTimes`(預設 3)且首次與最近一次相隔 ≥ `opt.timeNoData`(預設 604800000 毫秒 = 7 天)時，於該次有效觀察標註為 `nodata`，之後該段若只缺已標註之根即為完整而不再請求；未達者為 `pending`(暫無數據)，其分段每次執行都重抓(`items[].reason` 為 `'pending'`)。不算觀察之嘗試不改有效觀察之次數與時刻，故斷線期間不會被標註。標註後不定期重新確認。「相隔」依主機之時鐘：主機時鐘向前跳會提早標註。
 - **紀錄檔**：每個資料夾一個 `_gaps.json`，與分段 CSV 同夾(分段只讀 `.csv`，紀錄檔與其暫存檔 `_gaps.json.<pid>-<時間>-<隨機>.tmp` 不會被當成分段)；只在該資料夾有 `pending` 或 `nodata` 之根時存在，沒有時不存在(沒有缺根時不新增任何檔)，合併時只放在基底資料夾。每次執行讀一次、有變動才以「寫暫存檔再改名」覆寫；各範圍帶所屬分段 `tag`，同一分段內連續且紀錄相同之根合併為一個範圍(跨分段不合併)，檔內每個範圍一列。讀取時逐範圍檢查(檔頭之 `v`、`interval`、`timeZone`；`tag` 為 14 位數字；狀態、次數、時刻；`from` 於原生格線上且於該 `tag` 之分段請求起訖內；`n` 與 `to` 一致；全檔各範圍不重疊；有日光節約之時區之直接下載，跨回撥之分段實際比名目長 1 小時，故容許 2 小時餘裕)，檔案超過 64 MiB 或大括號之數量遠多於合法範圍之可能數量(以空物件灌滿)者亦同；不合格者整檔視為無紀錄(不拋錯、不提早標註，重新累計，下次寫入時以正確內容覆蓋，無紀錄則刪除)。檔頭之 `interval` 或 `timeZone` 與本次呼叫不符者亦視為無紀錄(直接下載者變更 `timeZone` 時請改用新的 `fdData`，同分段檔之限制)。上限之理由：最壞情形為最小週期(`1m`，每段 1 小時)自 2017 年至今約 8 萬個分段皆為上市前，每段一個範圍(約 330 位元組)約 27 MB，上限取其 2 倍餘。
@@ -341,6 +349,48 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
     - 數據資料夾之位置為一般檔案或懸空連結者：`failed to create the data folder` 之 `err.code` 為 `ENOTDIR`。原無代碼。
     - 數據資料夾之狀態讀不到(例如無權限)者：於任何請求之前以 `failed to create the data folder` 失敗，系統錯誤碼在 `err.code`。原照常往下執行。
     - 須配合：以「沒有 `code`」判讀上列情形，或逐字比對 console 訊息者，改依訊息或代碼判讀。
+- **時間字串、回應列、寫檔與路徑之檢查收嚴**(晚於 1.0.111；時間以 `YYYY-MM-DD` 或 `YYYY-MM-DDTHH:mm:ss` 給定且不帶時差、回應之各列合格、檔案皆能正常寫入、既有分段檔無空欄者，請求、檔案(名稱、內容、修改時間)、console 輸出與回傳皆不變；例外為下列「先建資料夾」與「秋季重複之時段」兩項)：
+    - `downloadData` 之 `timeStart`、`timeEnd` 帶時差(`Z` 或 `±hh:mm`)者：
+        - 改前：換成 UTC 後之時間再當成 `opt.timeZone` 之時間，起訖偏移該時區之時差。例：`'2024-01-01T00:00:00Z'` 配預設之 `Asia/Taipei`，自 2023-12-31T16:00:00Z 起抓，早了 8 小時。
+        - 改後：依其時差換算，與 `opt.timeZone` 無關(`opt.timeZone` 只決定輸出之時間字串)。
+        - 須配合：原以加減時差遷就者，改給正確之時刻；`opt.timeZone` 為 `'UTC'` 者結果相同。
+    - `downloadData` 之 `timeStart`、`timeEnd` 之寫法：
+        - 改前：另收 `'2023/11/14'`、`'20231114'`、`'2023-11'`、`'Nov 14 2023'` 等寫法，月名等寫法並依執行主機之時區解讀；無效時之訊息為 `invalid timeStart`。
+        - 改後：只收〈[Intervals and day boundary](#intervals-and-day-boundary)〉所列之寫法，其餘於任何請求之前拒絕，訊息為 `invalid timeStart: must be a date or time string YYYY-MM-DD or YYYY-MM-DDTHH:mm[:ss[.SSS]] (a time may end with Z or an offset such as +08:00) from 1970-01-01T00:00:00Z to 9999-12-31T23:59:59.999Z`(`timeEnd` 同)。
+        - 須配合：改給 `YYYY-MM-DDTHH:mm:ss`；逐字比對舊訊息者改比對起首之 `invalid timeStart`。
+    - K 線之 HTTP 2xx 回應含不合格之列(定義見〈[Retry, pending data and missing bars](#retry-pending-data-and-missing-bars)〉之「重試」)者：
+        - 改前：不重試；時間欄有誤者整段視為無數據，其餘(例：欄數不足、價格為空)照收而存成有空欄之分段檔，並可能覆寫既有之檔。
+        - 改後：整個回應無效，依 `opt.retryTimes` 重試，每次嘗試印一行 `invalid response for symbol[...]`，用盡即為 `invalidResponse`(`downloadData` 回 `undefined`、`saveData` 列入 `failed`)，不寫檔。原印之 `can not get k-data for symbol[...] (<錯誤類別>)` 不再出現，改為既有之 `can not get k-data for symbol[...] kind[invalidResponse] ...`。
+        - 須配合：無；以自製之假伺服器測試者，各列須給足 11 欄。
+    - 既有之分段檔有空欄之列、或末列不足 11 欄者(只見於上述舊版存下者或被外部改動者)：
+        - 改前：末列有 7 欄以上，且筆數與末根之定稿皆符者，視為完整。
+        - 改後：`checkDataComplete` 回 `invalidRow`，`saveData` 重抓該段；重抓失敗時既有之檔不動。
+        - 須配合：無；未曾存下此類列者不重抓任何分段。
+    - `saveFunding`、`saveMetrics` 先建資料夾：
+        - 改前：下載完、有資料要寫時才建資料夾，建不起來者每次執行皆下載後才失敗(`failed` 含 `kind: 'saveError'`)。
+        - 改後：於任何請求之前建立，建不起來即以 `failed to create the data folder` reject(系統錯誤碼在 `err.code`；同步函數印於該輪之訊息)；沒有任何資料時亦留下空資料夾。
+        - 須配合：以資料夾存在與否判斷有無資料者，改以 `readFunding`、`readMetrics` 之結果或月檔判斷。
+    - 分段檔之修改時間(擷取時刻，決定末根是否已定稿)：
+        - 改前：檔案就位後才設定，設定失敗者該檔留下而帶較晚之修改時間，日後可能把未收棒之末根當成已定稿。
+        - 改後：於暫存檔設好才就位，設定失敗者該段不就位(既有之檔不動)，下次執行重抓；訊息不變(`failed to set the modification time of the segment file`)。
+        - 須配合：無。寫檔途中之暫存檔名以 `<分段檔名>.<pid>-` 起首、`.tmp` 結尾(同改前)；行程於寫檔途中結束者可能殘留，不會被當成分段。
+    - 秋季重複之時段(`opt.timeZone` 有日光節約時間者)：
+        - 改前：以時間字串比較先後，於重複之時段內執行時，未收棒之根之結束時間可能誤留為尚未到之收棒時刻、已收棒者可能誤改為擷取時刻，回撥 2 小時之時區(`Antarctica/Troll`)另可能漏抓最新分段。
+        - 改後：以實際時刻比較。
+        - 須配合：無。
+    - `_gaps.json` 內之時刻(`firstValid`、`lastValid`、`markedAt`)：
+        - 改前：執行環境之 `Date` 能解析者皆收(例 `'1'`、不存在之日期)。
+        - 改後：須為帶時差之完整時刻(本套件寫出者皆是)，否則整檔視為無紀錄。
+        - 須配合：無；手動改過紀錄檔者依原格式填寫。
+    - 組成儲存路徑之參數：
+        - 改前：`name`、`type`、`folder` 收全為全形空白或不換行空白者；`fdData` 於 Windows 含保留裝置名(如 `'./nul'`)或以點、空白結尾之段者，送出請求或建夾時才失敗。
+        - 改後：兩者皆於入口拒絕(先於任何請求、建夾、寫檔)，訊息為 `invalid <名稱>: must be a non-blank string` 或 `invalid <名稱>: must not contain a name that is reserved on Windows or ends with a dot or space`。
+        - 須配合：改用一般之資料夾名。
+    - `syncData` 之 `opt.timeSyncInterval` 為 1：
+        - 改前：處理舊分段之時間上限(間隔之 80%)算成 0 而成為不限，單輪可能長時間占用。
+        - 改後：上限至少 1 毫秒；2 以上者不變。
+        - 須配合：無。
+    - 盤點既有呼叫是否受影響：搜尋 `downloadData(` 之起訖引數，確認皆為上列寫法且帶時差者未另作加減。
 
 ## Funding rate history
 
@@ -404,7 +454,7 @@ test()
 | `symbol` | 非空字串 |
 | `timeStart`、`timeEnd` | `YYYY-MM-DDTHH:mm:ss`、存在之日期與時刻，依 `opt.timeZone` 解讀，不早於 `1970-01-01T00:00:00Z`。`timeEnd` 含至該秒之 `.999`，且不得早於 `timeStart` |
 | `name`、`type` | 單一資料夾名(儲存路徑之一段；規則與 K 線函數相同，見〈[Breaking changes](#breaking-changes)〉) |
-| `readFunding` 之 `fdData` | 非空字串且不含 NUL |
+| `readFunding` 之 `fdData` | 根資料夾路徑：非空字串，不含 NUL，任一段不全為空白；於 Windows 另不得含不帶副檔名之保留裝置名或以點、空白結尾之段(可含分隔字元與 `..`) |
 | `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
 | `records` | 一般物件(原型為 `Object.prototype` 或 `null`)之陣列，各含 `timeMs`(安全整數或數字字串)與 `rateText`(不帶指數之十進位數字字串) |
 
@@ -418,7 +468,7 @@ test()
 |---|---|---|---|---|
 | `timeZone` | `'Asia/Taipei'` | 五者 | 時間字串、月檔之分月、各根之界線 | 拒絕(決定資料口徑) |
 | `dayStart` | `'2020-01-01'` | `saveFunding`、`syncFunding`、`aggregateFunding` | `saveFunding`：首次下載之起始日(`YYYY-MM-DD`，其 00:00 不早於 `1970-01-01T00:00:00Z`)；`aggregateFunding`：檢查時區偏移之期間起始日 | 拒絕(決定資料口徑) |
-| `fdData` | `'./data'` | `saveFunding`、`syncFunding` | 儲存之根資料夾 | 拒絕(決定寫入位置) |
+| `fdData` | `'./data'` | `saveFunding`、`syncFunding` | 儲存之根資料夾(規則同 `readFunding` 之 `fdData`) | 拒絕(決定寫入位置) |
 | `aggregateFrom` | `'auto'` | `aggregateFunding` | 同 K 線(`getIntervalPlan`) | 拒絕(決定資料口徑) |
 | `limit` | 1000 | `downloadFunding`、`saveFunding`、`syncFunding` | 每頁筆數，整數 2 ~ 1000 | 改用預設 |
 | `timeRequestGap` | 3500 | 同上 | 前一次請求結束至下一次送出之最少毫秒數(0 ~ 2147483647；0 為不排隊) | 改用預設 |
@@ -436,7 +486,7 @@ test()
 - **分頁**：每頁送 `{ symbol, startTime, endTime, limit }`。`startTime` 至少為 1(交易所把 0 當成未給而回最新之紀錄)。下一頁自末筆之 `fundingTime` 起(含，同一時刻之第二筆不會遺漏)，已收到之紀錄(時刻與 `rateType` 皆同)略過。某頁不足 `limit` 筆即結束下載。
 - **不合格之回應與重試**：HTTP 2xx 而內容不合格(不是陣列、欄位型別錯誤、時刻倒退或超出請求之起訖、兩筆之時刻與 `rateType` 皆同、筆數超過 `limit`；例如 `limit` 超過 1000 時交易所以 HTTP 200 回錯誤物件)為 `invalidResponse`：重試，每次嘗試各印一行 `invalid funding response for symbol[...]`。重試、逾時、418、429、403 之處置同 K 線(見〈[Retry, pending data and missing bars](#retry-pending-data-and-missing-bars)〉)。第一個失敗之頁即停止本次執行，並印 `can not get funding-data for symbol[...] kind[...] status[...] code[...] attempts[...] page[...]`。
 - **頻率限額**：官方文件([Get Funding Rate History](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History)，2026-11-30 讀)載「When `limit` ≤ 200: share 500/5min/IP rate limit with `GET /fapi/v1/fundingInfo`」與「When `limit` > 200: 100/5min/IP rate limit」。同一行程之全部資金費率請求(含重試與同時進行之各次呼叫)排隊逐一送出，每次距前一次請求結束至少 `timeRequestGap` 毫秒(K 線之 100 毫秒等待不套用)。預設 `limit` 1000 配 3500 毫秒，每 5 分鐘至多約 86 次。`limit` ≤ 200 者可用 700 毫秒(每 5 分鐘約 428 次，與 `fundingInfo` 共用)。同一行程之多個交易對共用此佇列(例：30 個交易對以預設值每輪約 105 秒)。同一 IP 之多個行程須自行控制頻率。
-- **檔案**：`saveFunding` 寫至 `<fdData>/<name>/<type>/fundingRate/`，每月一檔(月起於 `timeZone` 之 1 日 00:00)，檔名 `YYYYMM01000000.csv`，每筆一列：`time, timeMs, rate, markPrice, rateType`(以 `, ` 分隔；費率與標記價格為交易所之原字串；沒有值者為空欄)。`fundingRate` 不是週期鍵，故即使 `type` 相同亦不與 K 線共用資料夾。檔案以寫暫存檔再改名之方式寫入。
+- **檔案**：`saveFunding` 寫至 `<fdData>/<name>/<type>/fundingRate/`，每月一檔(月起於 `timeZone` 之 1 日 00:00)，檔名 `YYYYMM01000000.csv`，每筆一列：`time, timeMs, rate, markPrice, rateType`(以 `, ` 分隔；費率與標記價格為交易所之原字串；沒有值者為空欄)。`fundingRate` 不是週期鍵，故即使 `type` 相同亦不與 K 線共用資料夾。檔案以寫暫存檔再改名之方式寫入。資料夾於任何請求之前建立(沒有任何筆時亦留下空資料夾)，建不起來即以 `failed to create the data folder` 拒絕。
 - **續抓**：下載自最新之合格月檔之末筆時刻起(含)，沒有合格之月檔時自 `dayStart` 之 00:00 起，至現在。新紀錄併入所屬月份之檔，該檔於寫入前再讀一次，只加其中所沒有之紀錄；沒有新紀錄之月份不重寫。某頁失敗時，已收到之各頁照存(自起點起連續)，`complete` 為 `false`，`failed` 為 `[{ ts, te, kind, httpStatus, code, attempts, page }]`，下次執行續抓。寫某月失敗時不寫其後之月份(`kind: 'saveError'`)，故不會跳過月份。
 - **檔案檢查**：每列五個格式正確之欄、時刻不倒退且在該月之內(相同之時刻僅限 `rateType` 不同)、首末列之時間字串與 `timeZone` 相符、至多 8 MiB。比最新合格月檔新之不合格檔重抓覆寫；取完且至少收到一筆之執行後，整月在請求起點之後而沒有收到任何紀錄之不合格月檔會刪除。較舊之不合格檔 `saveFunding` 不處理，`readFunding` 讀到即拋錯(刪除該檔及其後之全部月檔，再執行 `saveFunding`)。變更 `timeZone` 後既有之檔皆不合格：資料自 `dayStart` 重新下載並覆寫之，起點之前之月份保留原樣——建議改用新的 `fdData`。讀不到(無權限、被占用等)與不合格分開：`saveFunding` 於任何請求之前 reject、`readFunding` 拋錯，訊息為 `failed to read the state of a data file`、`failed to read a data file` 或 `failed to read the data folder`(系統錯誤碼在 `err.code`)，各月檔不動。
 - **重置**：刪除該資料夾(下次執行自 `dayStart` 起)，或刪除自某月起之全部月檔(下次執行自剩下者續抓)。
@@ -525,7 +575,7 @@ test()
 | `symbol` | 單一資料夾名(組成網址之一段；規則同 `name`；以 `encodeURIComponent` 編碼)；大小寫須同交易所(資料檔之路徑分大小寫) |
 | `timeStart`、`timeEnd` | 同資金費率 |
 | `name`、`type` | 單一資料夾名(同資金費率) |
-| `readMetrics` 之 `fdData` | 非空字串且不含 NUL |
+| `readMetrics` 之 `fdData` | 根資料夾路徑(規則同資金費率) |
 | `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
 | `records` | 一般物件之陣列，各含 `timeMs`(安全整數或數字字串；各筆相異)，六欄為有限數或 `undefined`、`null`(無值) |
 
@@ -546,7 +596,7 @@ test()
 - **無檔(HTTP 404)**：該日略過、不重試、不算失敗(`saveMetrics` 列於 `missingDays`)；請求之日皆無檔時印一行 `no metrics file for symbol[...] days[...] from[...] to[...]`(交易對、端點有誤，或尚未發布)。
 - **不合格之檔與重試**：HTTP 2xx 而 zip 不合格(非 zip、截斷、CRC 不符、多個項目、加密、解壓後超過 8 MiB)或 CSV 不合格(缺欄、欄數不符、時刻不在該日、交易對不符、數值非十進位、同一時刻之兩列內容不同)為 `invalidResponse`：重試，每次嘗試各印一行 `invalid metrics file for symbol[...] day[...] reason[...]`(`reason` 為 `zip`、`header`、`row`、`time`、`symbol`、`value`、`conflict`)。內容相同之重複列只留一列，各列依時刻排列，表頭之欄序不拘、多餘之欄略過。重試、逾時、418、429、403 之處置同 K 線；第一個失敗之日即停止本次執行，並印 `can not get metrics-data for symbol[...] kind[...] status[...] code[...] attempts[...] day[...]`。
 - **頻率**：同一行程之全部 metrics 請求(含重試與同時進行之各次呼叫)排隊逐一送出，每次距前一次請求結束至少 `timeRequestGap` 毫秒；與資金費率之佇列分開(資金費率之 3500 毫秒不套用)。公開資料檔為 CDN 之靜態檔，未見官方之頻率限額。全期(2020-09 起約 2,300 日)之首次下載約 2,300 個請求。
-- **檔案**：`saveMetrics` 寫至 `<fdData>/<name>/<type>/metrics/`，每月(`timeZone` 之 1 日 00:00 起)一檔 `YYYYMM01000000.csv`，每列 `time, timeMs, sum_open_interest, sum_open_interest_value, count_toptrader_long_short_ratio, sum_toptrader_long_short_ratio, count_long_short_ratio, sum_taker_long_short_vol_ratio`(以 `, ` 分隔；數值為交易所之原字串，空值為空欄)。`metrics` 不是週期鍵，故不與 K 線、資金費率共用資料夾。以寫暫存檔再改名之方式寫入。
+- **檔案**：`saveMetrics` 寫至 `<fdData>/<name>/<type>/metrics/`，每月(`timeZone` 之 1 日 00:00 起)一檔 `YYYYMM01000000.csv`，每列 `time, timeMs, sum_open_interest, sum_open_interest_value, count_toptrader_long_short_ratio, sum_toptrader_long_short_ratio, count_long_short_ratio, sum_taker_long_short_vol_ratio`(以 `, ` 分隔；數值為交易所之原字串，空值為空欄)。`metrics` 不是週期鍵，故不與 K 線、資金費率共用資料夾。以寫暫存檔再改名之方式寫入。資料夾於任何請求之前建立(同資金費率)。
 - **續抓**：自最新之合格月檔之末筆時刻起(含；其所在之 UTC 日之檔重新請求)，沒有合格之月檔時自 `dayStart` 之 00:00 起，至現在之前一個 UTC 日。新快照併入所屬月份之檔(寫入前再讀一次，只加其中所沒有之時刻)；沒有新快照之月份不重寫。某日失敗時，其前之各日照存，`complete` 為 `false`，`failed` 為 `[{ ts, te, kind, httpStatus, code, attempts, day }]`(寫檔失敗為 `kind: 'saveError'`、`day: null`，其後之月份不寫)，下次執行續抓。
 - **檔案檢查與重置**：同資金費率(每列 8 欄、時刻嚴格遞增且在該月之內、首末列之時間字串與 `timeZone` 相符、至多 8 MiB；比最新合格月檔新之不合格檔重抓覆寫，較舊者 `readMetrics` 讀到即拋錯；讀不到者以相同之固定訊息失敗)。
 - **彙整**：各根之界線同以相同之 `interval`、`timeZone`、`aggregateFrom`、`dayStart` 所存之 K 線(與 `aggregateFunding` 同一判定)。各欄取根內該欄有值之快照中時刻最晚者(某欄於根內皆無值為 `null`)；`count` 為根內之快照數，`timeLastMs` 為根內最晚之快照時刻。`create_time` 等於根之結束時刻者屬下一根，故各根之值不含該根結束以後之資訊；最新之根可能未滿(以 `count`、`timeLastMs` 判斷)。

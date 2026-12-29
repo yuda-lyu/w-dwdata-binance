@@ -42,7 +42,27 @@ let BAD = {
     '保留裝置名含副檔名': ['NUL.txt', 'nul.mjs', 'CON.a.b', 'con .x', 'Com1.csv', 'lpt3 .tar.gz', 'AUX.'],
     '冒號(磁碟機代號與資料流)': ['C:', 'c:foo', 'D:', 'Z:x', 'a:b', 'CON:', 'BTC:USDT'],
     'Windows不允許之字元與控制字元': ['a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', 'a\tb', 'a\nb', 'a\rb', 'a\u0001b', 'a\u001fb'],
-    '尾端點或空白': ['BTC.', 'BTC ', '...', '.. ', '. ', ' ', 'CON ', 'a..'],
+    '尾端點或空白': ['BTC.', 'BTC ', '...', '.. ', '. ', 'CON ', 'a..'],
+}
+
+//BLANK, 純空白(含全形空白、不換行空白、U+FEFF): 會成為名稱看不見之檔案或資料夾
+let BLANK = [' ', '   ', '\t', '\u3000', '\u00a0', '\ufeff', ' \u3000 ']
+
+//WIN_NAME, 根資料夾路徑中Windows上其他程式無法開啟或刪除之名稱: 任一段為不帶副檔名之保留裝置名, 或以點、空白結尾
+let WIN_NAME = ['CON', 'nul', './nul/x', 'D:/com1/x', './a./b', './a /b', 'a b ', 'x.', './...']
+let MSG_WIN = (k) => `invalid ${k}: must not contain a name that is reserved on Windows or ends with a dot or space`
+
+//onPlatform, 以指定之平台執行f
+let onPlatform = (platform, f) => {
+    let d = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    try {
+        assert.strictEqual(process.platform, platform, '前提')
+        return f()
+    }
+    finally {
+        Object.defineProperty(process, 'platform', d)
+    }
 }
 
 //LEGAL, 合格之值(含看似保留名而非者、含點者、非ASCII、本套件之資料夾名)
@@ -62,6 +82,9 @@ describe('unit-checkPaths', function() {
         }
         for (let v of ['\0', 'a\0b', 'SECRET\0', '..\0', 'CON\0']) {
             assert.throws(() => checkPathName(v, 'type'), msgOf('invalid type: must not contain a NUL character'), JSON.stringify(v))
+        }
+        for (let v of BLANK) {
+            assert.throws(() => checkPathName(v, 'folder'), msgOf('invalid folder: must be a non-blank string'), JSON.stringify(v))
         }
         let n = 0
         for (let [cat, vs] of Object.entries(BAD)) {
@@ -87,7 +110,7 @@ describe('unit-checkPaths', function() {
             all.push(...cur)
         }
         let passed = 0
-        for (let s of [...all, ...LEGAL, ...Object.values(BAD).flat()]) {
+        for (let s of [...all, ...LEGAL, ...BLANK, ...Object.values(BAD).flat()]) {
             let ok = true
             try {
                 checkPathName(s, 'name')
@@ -122,9 +145,12 @@ describe('unit-checkPaths', function() {
         }
     })
 
-    it('P4 checkStr與checkPathRoot: 根資料夾路徑只拒非字串、空字串與NUL(分隔字元、..、磁碟機代號合格)', function() {
+    it('P4 checkStr與checkPathRoot: 根資料夾路徑拒非字串、空字串、純空白與NUL(分隔字元、..、磁碟機代號合格)', function() {
         //W23: fdData為使用端指定之路徑
-        for (let v of ['./data', '../data', 'data', 'D:/x/data', 'D:\\x\\data', '/var/data', '.', '..', 'a b ', 'CON']) {
+        for (let v of BLANK) {
+            assert.throws(() => checkPathRoot(v, 'fdData'), msgOf('invalid fdData: must be a non-blank string'), JSON.stringify(v))
+        }
+        for (let v of ['./data', '../data', 'data', 'D:/x/data', 'D:\\x\\data', '/var/data', '.', '..', 'a b', ' a']) {
             assert.doesNotThrow(() => checkPathRoot(v, 'fdData'), JSON.stringify(v))
         }
         for (let v of NON_STR()) {
@@ -140,7 +166,7 @@ describe('unit-checkPaths', function() {
         for (let [i, opt] of [undefined, null, {}, Object.create(null), { fdData: undefined }, { fdData: null }, { other: 'x' }].entries()) {
             assert.strictEqual(rf(opt), './data', `未給第${i}案`)
         }
-        for (let v of ['./data', '../d', 'a b ', 'D:\\x\\data', '.', '..', 'CON', 'x']) {
+        for (let v of ['./data', '../d', 'a b', 'D:\\x\\data', '.', '..', 'x']) {
             assert.strictEqual(rf({ fdData: v }), v, JSON.stringify(v))
         }
         let bad = [
@@ -191,10 +217,10 @@ describe('unit-checkPaths', function() {
 
     it('P5b checkPathRoot與checkPathName之訊息與wsemi chkPath逐字相同(判定只在chkPath)', function() {
         //W23: 本套件只把chkPath之說明字串轉為拋錯, 不另寫判定
-        let vs = [...NON_STR(), 'a\0b', '\0', 'BTC', './data', '..', ...Object.values(BAD).flat(), ...LEGAL]
+        let vs = [...NON_STR(), 'a\0b', '\0', 'BTC', './data', '..', ...BLANK, './ /x', ...WIN_NAME, ...Object.values(BAD).flat(), ...LEGAL]
         for (let [i, v] of vs.entries()) {
             for (let [fn, seg] of [[checkPathRoot, false], [checkPathName, true]]) {
-                let exp = chkPath(v, 'name', seg ? { segment: true } : { nonBlank: true }) //根資料夾另拒純空白(BN10)
+                let exp = chkPath(v, 'name', seg ? { segment: true, nonBlank: true } : { nonBlank: true, winName: true })
                 let got = ''
                 try {
                     fn(v, 'name')
@@ -205,6 +231,27 @@ describe('unit-checkPaths', function() {
                 assert.ok(got === exp, `第${i}案 ${fn === checkPathRoot ? 'root' : 'name'}`)
             }
         }
+    })
+
+    it('P7 根資料夾路徑(checkPathRoot、readFdData)於Windows另拒其他程式無法開啟或刪除之名稱(任一段為不帶副檔名之保留裝置名, 或以點、空白結尾); 非Windows不判定; 帶副檔名者與..等照收', function() {
+        //W23: 於任何連網與建夾之前拒收(修前先送出請求或到建夾才失敗)
+        let rf = (v) => readFdData(getReader('t', { fdData: v }))
+        for (let v of WIN_NAME) {
+            onPlatform('win32', () => {
+                assert.throws(() => checkPathRoot(v, 'fdData'), msgOf(MSG_WIN('fdData')), v)
+                assert.throws(() => rf(v), msgOf(MSG_WIN('opt.fdData')), v)
+            })
+            onPlatform('linux', () => {
+                assert.doesNotThrow(() => checkPathRoot(v, 'fdData'), v)
+                assert.strictEqual(rf(v), v)
+            })
+        }
+        onPlatform('win32', () => {
+            for (let v of ['./nul.txt', './console/x', '../x', './a/..', './.hidden', 'C:/x y/z', ' a/b']) {
+                assert.doesNotThrow(() => checkPathRoot(v, 'fdData'), v)
+                assert.strictEqual(rf(v), v)
+            }
+        })
     })
 
     it('P6 readTimeSyncInterval: 1~2147483647之整數(含十進位之數字字串)用之; 超出與其他無效值(含非十進位整數之寫法)用60000; debug時以固定訊息警告', function() {

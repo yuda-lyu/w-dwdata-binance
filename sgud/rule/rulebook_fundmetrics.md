@@ -5,7 +5,7 @@
 ### W17 資金費率之下載(`downloadFunding`;回應之形狀與K線之分類不變)
 
 - 資金費率端點(幣安`GET /fapi/v1/fundingRate`)之回應為物件之陣列,不是K線:結算之間隔不固定(8、4、1小時,切換時另有3小時等)、結算時刻常晚於整點數毫秒,股票類永續另有特別資金費率(`rateType: 'Special'`,股利調整),晚於一般者數毫秒至約1秒——故不以筆數或W14/W15之缺根判定完整.
-- 請求之形狀(`src/requestKlines.mjs`):`requestRows(endpoint, params, fo, ctx, hooks, shape)`為共用之重試迴圈,`shape = { isData(data, params), afterOk(), send(request), body }`;`send`選填,給了則**每次請求(含重試)**經它送出(供節制頻率),未給直接送出;`body`選填,`'buffer'`時回應之內容為原始位元組(Buffer;W28之zip),未給同既有(文字經`JSON.parse`);`params`為空物件時網址不另接任何字元(W28以網址指定檔案;K線與資金費率之參數恆非空,行為不變);`requestKlines`=`requestRows`配`KLINE_SHAPE`(`isKlineData`:陣列且各列皆為陣列;`afterOk`:`delay(100)`;無`send`),非`async`、回傳同一個Promise;`classifyResult(rr, isData = isKlineData)`.**K線之行為逐位不變**(請求、檔案、console、回傳;以`test/tools/parity.mjs`對一般化前之版本對拍,工具先以`--mutate`驗過).
+- 請求之形狀(`src/requestKlines.mjs`):`requestRows(endpoint, params, fo, ctx, hooks, shape)`為共用之重試迴圈,`shape = { isData(data, params), afterOk(), send(request), body }`;`send`選填,給了則**每次請求(含重試)**經它送出(供節制頻率),未給直接送出;`body`選填,`'buffer'`時回應之內容為原始位元組(Buffer;W28之zip),未給同既有(文字經`JSON.parse`);`params`為空物件時網址不另接任何字元(W28以網址指定檔案;K線與資金費率之參數恆非空,行為不變);`requestKlines`=`requestRows`配`KLINE_SHAPE`(`isKlineData`:陣列且各列皆合格,W14;`afterOk`:`delay(100)`;無`send`),非`async`、回傳同一個Promise;`classifyResult(rr, isData = isKlineData)`.**K線之行為逐位不變**(請求、檔案、console、回傳;以`test/tools/parity.mjs`對一般化前之版本對拍,工具先以`--mutate`驗過).
 - 資金費率之形狀(`isFundingData`):陣列(含空)、筆數不超過`limit`、各筆合格(`isFundingRow`:一般物件(wsemi`isPlainObj`,不另寫`isPlainRow`);`fundingTime`非負安全整數;`fundingRate`十進位數字字串(不收指數寫法);`markPrice`未給、`null`、空字串或十進位數字字串;`rateType`未給、`null`或英文字母)、`fundingTime`**不遞減且皆在`[startTime, endTime]`內,同一時刻之各筆`rateType`相異**(未給、`null`、空字串視為同一種).不合格者`invalidResponse`而重試,每次各印一行`invalid funding response for symbol[<交易對>]`.
 - 分頁(`fetchFundingRows`):每頁送`{ symbol, startTime, endTime, limit }`;`startTime`至少1(交易所把0當成未給而回最近之筆);下一頁之`startTime`=前一頁末筆之`fundingTime`(含,同一時刻之另一費率種類不遺漏),已取得之筆(時刻+費率種類)略過;整頁皆已取得時改自末筆+1(免無窮迴圈);某頁不足`limit`即取完.各頁沿用W13之重試、逾時、分類與停止;任一頁失敗即停止,已取得之各頁回傳於`rows`.
 - `downloadFunding`:`timeStart`、`timeEnd`依`opt.timeZone`,`timeEnd`含該秒(+999毫秒),不得早於`timeStart`.回傳`{ time, timeMs, rate, rateText, markPrice, rateType }`之陣列(無資料`[]`;任一頁失敗`undefined`,並印`can not get funding-data for symbol[...] kind[...] status[...] code[...] attempts[...] page[...]`).
@@ -21,7 +21,7 @@
 
 ### W19 資金費率之落檔、續抓與完整性(`saveFunding`;與W15之關係)
 
-- 資料夾`<fdData>/<name>/<type>/fundingRate/`:不是週期鍵、亦非合併之資料夾名,故與K線各資料夾不共用(W8).每月(依`opt.timeZone`)一檔`YYYYMM01000000.csv`,每列`時間字串, 毫秒, 費率, 標記價格, 費率種類`(費率與標記價格為交易所之原字串);原子寫入(`<檔>.<pid>.tmp`再改名);無新筆之月不寫;無任何筆不建夾.
+- 資料夾`<fdData>/<name>/<type>/fundingRate/`:不是週期鍵、亦非合併之資料夾名,故與K線各資料夾不共用(W8).每月(依`opt.timeZone`)一檔`YYYYMM01000000.csv`,每列`時間字串, 毫秒, 費率, 標記價格, 費率種類`(費率與標記價格為交易所之原字串);原子寫入(`<檔>.<pid>.tmp`再改名);無新筆之月不寫;資料夾於掃描與請求之前建立(W36),無任何筆時留下空資料夾.
 - 月檔之檢查(`parseFundingFile`):檔名為月首tag(月01~12)、不超過8MiB、至少1列;每列5欄之格式;毫秒不遞減(同一毫秒之費率種類相異)且皆在該月內;首末列之時間字串與毫秒依`timeZone`相符.
 - 續抓:由新到舊找第一個合格之月檔,自其末筆之時刻(含)請求至現在(無者自`dayStart`之00:00起);各筆依月分組,由舊到新逐月併入:**寫入前重讀該月檔**,只加既有者所無之筆(時刻+費率種類),依時刻排序(同時刻既有在前)——同時進行之另一次呼叫已寫入之筆不被刪去.
 - 完整性(取代W14/W15):各頁不遞減且在起訖內、首頁自已存之末筆時刻起、下一頁自前頁末筆時刻起、某頁不足`limit`即取完(`complete: true`).任一頁失敗:已取得之頁照存、`complete: false`、`failed: [{ ts, te, kind, httpStatus, code, attempts, page }]`;寫檔失敗:該月及其後之月不寫、`kind: 'saveError'`.
@@ -30,7 +30,7 @@
 - **與W15之關係**:不使用`_gaps.json`、無`noDataTimes`/`timeNoData`/`useResetGaps`(資金費率之「沒有」無法與「尚未結算」「間隔改變」區分).手動重置:刪除資料夾,或刪除自某月起之全部月檔.
 - 回傳`{ fd, timeFrom, timeLast, added, segments: [{ tag, n, added }], complete }`,未取完時另含`failed`;`timeFrom`為本次請求之起點(含).
 - 月檔之檢查流程、續抓之掃描、併入、原子寫入、寫檔失敗與不合格月檔之刪除為`src/monthStore.mjs`之單一實作(W33);`saveFunding.mjs`只定資金費率之格式與識別鍵(`FUNDING_STORE`).
-- 測試:`unit-funding` U4~U6;`api-funding` F8~F13、F9b、F9c、F10b、F11b、F11c、F17.
+- 測試:`unit-funding` U4~U6;`api-funding` F8~F13、F9b、F9c、F10b、F11b、F11c、F17、F18(建不起資料夾者先於連網失敗).
 
 ### W20 `readFunding`、`syncFunding`與掛出
 
@@ -53,7 +53,7 @@
 - 決定資料口徑或寫入目標之opt(`timeZone`、`dayStart`、`aggregateFrom`、`fdData`):`rd.strict`讀取,`undefined`與`null`用預設,給了而無效(含讀取拋錯)拒絕——改用預設會使資料靜默錯置、缺漏或寫到他處.`timeZone`之check為`isestr`(其餘由`getOffsets`)、`dayStart`為`isDayStart`(`src/opts.mjs`:存在之日期且不早於1970-01-01T00:00:00Z,與K線同一判定;訊息`invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z`;W35);`aggregateFrom`之值由`getIntervalPlan`判定(訊息列出全部週期鍵),`rd.strict`只取值並把讀取拋錯轉為`must be one of auto, none or an interval key`;`fdData`見W23.
 - 執行參數(`limit`、`timeRequestGap`、`retryTimes`、`timeRetry`、`timeRetryMax`、`timeRequest`、`timeSyncInterval`、`useShowLog`):無效改用預設,經`rd`(`opt.debug`恰為`true`時警告,含讀取拋錯者,出口`opt.funLog`或`console.warn`,不含傳入之值);整數類以`rd.int`讀(iseint判定、數字字串轉數值、`-0`為0;與自寫版之轉換於16萬案逐值相同).`readRunOpts(fn, rd, extraOpts)`之`extraOpts`未給為資金費率之`FUNDING_OPTS`;metrics給`METRICS_OPTS`(只有`timeRequestGap`,預設100;W28);`timeSyncInterval`只在`fn`為`'syncFunding'`或`'syncMetrics'`時讀.
 - 訊息`invalid <名稱>: must <規則>`,不帶輸入值;log與拒絕值不含網址(網址可能含帳密或權杖).
-- **與K線函數之差異(刻意)**有三項:K線之`endpoint`、`symbol`等必要參數訊息為舊格式(`invalid endpoint`);K線之`endpoint`只檢非空字串(無法送出者歸連線層失敗),不經`isHttpUrl`;K線`downloadData`之`timeStart`、`timeEnd`另收dayjs可解析之寬鬆寫法(W38),且不檢兩者之先後.其餘兩者相同:路徑參數(含`opt.fdData`,W23)、同步間隔(W11)、opt本身與`opt.proxy`(W25),以及`timeZone`非字串與`dayStart`無效即拒、`useShowLog`非布林取預設(W40).
+- **與K線函數之差異(刻意)**有三項:K線之`endpoint`、`symbol`等必要參數訊息為舊格式(`invalid endpoint`);K線之`endpoint`只檢非空字串(無法送出者歸連線層失敗),不經`isHttpUrl`;K線`downloadData`之`timeStart`、`timeEnd`另收日期、時分、毫秒與帶時差之寫法(W38),且不檢兩者之先後.其餘兩者相同:路徑參數(含`opt.fdData`,W23)、同步間隔(W11)、opt本身與`opt.proxy`(W25),以及`timeZone`非字串與`dayStart`無效即拒、`useShowLog`非布林取預設(W40).
 - 盤點:`Grep "isHttpUrl\(" src`只在`fundingCommon.mjs`之`checkEndpoint`.
 - 測試:`unit-funding` U3、U3b、U3c、U7b、U8b;`api-metrics` M5b;`api-funding` F7、F7c、F7b、F13b、F13c、F14b.
 
@@ -85,7 +85,7 @@
 - 完整性:請求之各日皆為合格之檔或404即`complete: true`;404之日列`missingDays`;某日失敗:其前之各日照存,`failed: [{ ts, te, kind, httpStatus, code, attempts, day }]`;寫檔失敗:該月及其後之月不寫,`kind: 'saveError'`、`day: null`.
 - 不合格與讀不到之月檔、刪除之條件、與W15之關係、手動重置:同W19(刪除須本次取完、全部寫成、取得至少1列、整月在請求起點之後、該月無列且刪除前重讀仍不合格).
 - 已知:起點越過之404之日(其後之日已取得)不再請求;交易所事後改寫已存之日檔不偵測;已下架或打錯之交易對每次自末列(或`dayStart`)逐日請求至前一日.
-- 測試:`unit-metrics` R7;`api-metrics` M6~M10、M10c(未取完時不刪)、M14(讀不到);`unit-monthStore` MS1~MS4(W33)、MS14~MS19(W43).
+- 測試:`unit-metrics` R7;`api-metrics` M6~M10、M10c(未取完時不刪)、M14(讀不到)、M15(建不起資料夾者先於連網失敗);`unit-monthStore` MS1~MS4(W33)、MS14~MS19(W43).
 
 ### W30 `readMetrics`、`syncMetrics`與掛出
 

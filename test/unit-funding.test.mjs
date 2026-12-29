@@ -125,11 +125,13 @@ describe('unit-funding', function() {
         //非2xx之分類與判定函數無關
         assert.strictEqual(classifyResult(res(500, fundingBody), () => true).kind, 'httpError')
         assert.strictEqual(classifyResult(res(429, {}), () => true).kind, 'rateLimited')
-        //isKlineData 與一般化前之判定式(isarr(data) && 各列皆為陣列)逐案相同
-        let cases = [[], [[]], [[1]], [[1], 2], [{}], {}, null, 'x', [null], [[1], [2, 3]], [[1], {}]]
-        for (let c of cases) {
-            let old = Array.isArray(c) && !c.some((v) => !Array.isArray(v))
-            assert.strictEqual(isKlineData(c), old, JSON.stringify(c))
+        //isKlineData: 陣列且各列皆合格(空陣列合格; 各欄之判定見 api-downloadDataRows)
+        let good = klineBody[0]
+        for (let c of [[], [good], [good, good]]) {
+            assert.strictEqual(isKlineData(c), true, JSON.stringify(c))
+        }
+        for (let c of [[[]], [[1]], [[1], 2], [{}], {}, null, 'x', [null], [[1], [2, 3]], [[1], {}], [good, []], [[], good], [good, null]]) {
+            assert.strictEqual(isKlineData(c), false, JSON.stringify(c))
         }
     })
 

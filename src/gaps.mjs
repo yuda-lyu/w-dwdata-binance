@@ -4,6 +4,7 @@ import map from 'lodash-es/map.js'
 import split from 'lodash-es/split.js'
 import trim from 'lodash-es/trim.js'
 import sep from 'wsemi/src/sep.mjs'
+import timeTZ2ms from 'wsemi/src/timeTZ2ms.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
@@ -95,7 +96,7 @@ let REC_KEYS = ['state', 'validCount', 'firstValid', 'lastValid', 'lastKind', 'l
 let TIME_KEYS = ['firstValid', 'lastValid', 'markedAt']
 
 let toIso = (ms) => (ms === null ? null : new Date(ms).toISOString())
-let fromIso = (s) => (s === null ? null : Date.parse(s))
+let fromIso = (s) => (s === null ? null : timeTZ2ms(s))
 
 
 //LIMIT_COUNT, 次數欄之合理上限
@@ -116,7 +117,7 @@ let STATES = ['pending', 'nodata']
 let LAST_KINDS = ['missing', 'httpError']
 
 let isCount = (v, min) => Number.isSafeInteger(v) && v >= min && v <= LIMIT_COUNT
-let isTimeStr = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v))
+let isTimeStr = (v) => timeTZ2ms(v) !== null //帶時差之完整時刻(本套件寫出者為'YYYY-MM-DDTHH:mm:ss.SSSZ'); '1'、不存在之日期等原生Date會自行解讀或進位者不收
 let isShortStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64
 
 //checkRange, 逐範圍檢查欄位(狀態、次數、時刻、最近一次之種類與代碼), 合格回傳true

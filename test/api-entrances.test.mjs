@@ -36,6 +36,7 @@ let BAD_ALL = [
         'a<b', 'a|b', 'a?b', 'a\tb', 'a\u0001b', //Windows不允許之字元與控制字元
         'BTC.', 'BTC ', '...', '.. ', //尾端點或空白
     ].map((v) => [v, SEG]),
+    ...[' ', '\u3000', '\u00a0', '\ufeff'].map((v) => [v, (k) => `invalid ${k}: must be a non-blank string`]), //純空白
 ]
 
 //LEGAL, 合格值之代表(含看似保留名而非者、含點者、非ASCII)
@@ -317,6 +318,35 @@ describe('api-entrances', function() {
         assert.deepStrictEqual([reqs, writes, t.delays, fs.existsSync(path.join(fdRoot, 'a'))], [0, [], [], false])
     })
 
+    it('N2d 各入口之根資料夾含Windows上其他程式無法開啟或刪除之名稱(任一段為不帶副檔名之保留裝置名, 或以點、空白結尾)即拒(僅Windows), 固定訊息, 不連網、不建夾、不寫檔、未啟動計時器', async function() {
+        //W23: 根資料夾之判定 chkPath 帶 winName; 修前先送出請求, 或到建夾時才失敗
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        let t = spyTimers()
+        let log = captureLog()
+        let n = 0
+        reqs = 0
+        guardFs()
+        try {
+            for (let en of ENTRIES.filter((e) => !e.noFdData)) {
+                let required = en.id === 'readFunding' || en.id === 'readGaps' || en.id === 'readMetrics'
+                let key = required ? 'fdData' : 'opt.fdData'
+                for (let [i, v] of [`${deep}/nul`, `${deep}/con/x`, `${deep}/a.`, `${deep}/a /x`].entries()) {
+                    await refused(en, { name: 'BTC', type: 'price', folder: '4hr', fdData: v }, `invalid ${key}: must not contain a name that is reserved on Windows or ends with a dot or space`, `${en.id} 第${i}案`)
+                    n++
+                }
+            }
+        }
+        finally {
+            unguardFs()
+            log.restore()
+            t.restore()
+        }
+        assert.strictEqual(n, 10 * 4, '前提: 入口與名稱之組合數')
+        assert.deepStrictEqual([reqs, writes, t.delays], [0, [], []])
+    })
+
     it('N2c 各入口之根資料夾為純空白字串(含全形空白、不換行空白、U+FEFF)即拒(經 path.resolve 會成為名稱為空白之資料夾), 固定訊息, 不連網、不建夾、不寫檔、未啟動計時器', async function() {
         //W23(BN10): 根資料夾之判定 chkPath 帶 nonBlank; 訊息 'invalid <名稱>: must be a non-blank string'(不回顯值)
         let t = spyTimers()
@@ -342,7 +372,7 @@ describe('api-entrances', function() {
         assert.strictEqual(n, 10 * 7, '前提: 入口與純空白值之組合數')
         assert.deepStrictEqual([reqs, writes, t.delays], [0, [], []])
         //含空白但非純空白者為合格之路徑(不誤拒)
-        for (let v of [' a', 'a ', './data', 'my data', 'D:/x y']) {
+        for (let v of [' a', './data', 'my data', 'D:/x y']) {
             assert.doesNotThrow(() => checkPathRoot(v, 'opt.fdData'), v)
         }
     })

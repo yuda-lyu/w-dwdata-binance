@@ -251,7 +251,7 @@ let getIntervalPlan = (interval, opt = {}) => {
     let rd = getReader('getIntervalPlan', opt)
 
     //aggregateFrom, undefined與null視為未給(改用'auto'), 給了而無效即拋(決定資料口徑, 改用預設會使輸出靜默錯置)
-    let aggregateFrom = rd.strict('aggregateFrom', 'auto', (v) => isestr(v) && (v === 'auto' || v === 'none' || hasOwn(kp, v)), `one of auto, none, ${ks.join(', ')}`)
+    let aggregateFrom = rd.strictEnum('aggregateFrom', 'auto', ['auto', 'none', ...ks], `one of auto, none, ${ks.join(', ')}`)
 
     //dayStart, timeZone, 皆決定資料口徑, 給了而無效即拋
     let dayStart = readDayStart(rd)

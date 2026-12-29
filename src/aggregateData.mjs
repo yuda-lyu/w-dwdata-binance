@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import Decimal from 'decimal.js'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import split from 'lodash-es/split.js'
@@ -22,46 +23,28 @@ let mod = (x, m) => ((x % m) + m) % m
 //reDec, 十進位數字字串
 let reDec = /^-?\d+(\.\d+)?$/
 
-//parseDec, 十進位字串轉為整數與小數位數(精確, 不經浮點)
-let parseDec = (s) => {
-    let neg = s[0] === '-'
-    let t = neg ? s.slice(1) : s
-    let [a, b = ''] = t.split('.')
-    let v = BigInt(`${a}${b}`)
-    return { v: neg ? -v : v, scale: b.length }
+//D, 十進位運算(精確, 不經浮點): 有效位數1000遠大於任何價量之位數, 加總不捨入; 輸出恆不用指數寫法
+let D = Decimal.clone({ precision: 1000, rounding: Decimal.ROUND_DOWN, toExpNeg: -9e15, toExpPos: 9e15 })
+
+//scaleOf, 十進位數字字串之小數位數
+let scaleOf = (s) => {
+    let i = s.indexOf('.')
+    return i < 0 ? 0 : s.length - i - 1
 }
 
-let toScale = (d, scale) => d.v * (10n ** BigInt(scale - d.scale))
-
-//decSum, 十進位字串加總, 小數位數取各值之最大者
+//decSum, 十進位字串加總, 小數位數取各值之最大者; 和為0者不帶負號
 let decSum = (ss) => {
-    let ds = map(ss, parseDec)
-    let scale = Math.max(...map(ds, 'scale'))
-    let v = 0n
-    for (let d of ds) {
-        v += toScale(d, scale)
+    let v = new D(0)
+    let scale = 0
+    for (let s of ss) {
+        v = v.plus(s)
+        scale = Math.max(scale, scaleOf(s))
     }
-    let neg = v < 0n
-    if (neg) {
-        v = -v
-    }
-    let s = v.toString()
-    if (scale > 0) {
-        s = s.padStart(scale + 1, '0')
-        s = `${s.slice(0, s.length - scale)}.${s.slice(s.length - scale)}`
-    }
-    return `${neg ? '-' : ''}${s}`
+    return (v.isZero() ? v.abs() : v).toFixed(scale)
 }
 
 //decCmp, 十進位字串比較
-let decCmp = (a, b) => {
-    let da = parseDec(a)
-    let db = parseDec(b)
-    let scale = Math.max(da.scale, db.scale)
-    let x = toScale(da, scale)
-    let y = toScale(db, scale)
-    return x < y ? -1 : (x > y ? 1 : 0)
-}
+let decCmp = (a, b) => new D(a).cmp(b)
 
 //COLS_NUM, 數值欄之位置(開高低收、量、成交額、筆數、主動買入量與額)
 let COLS_NUM = [1, 2, 3, 4, 5, 7, 8, 9, 10]

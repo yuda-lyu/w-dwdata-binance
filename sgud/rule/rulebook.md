@@ -49,12 +49,14 @@
 | 資金費率之參數檢測 | `Grep "readRunOpts\(\|readTimeZone\(\|readDayStart\(" src` | `fundingCommon.mjs`(定義)、五個資金費率函數之入口與metrics之`downloadMetrics`、`saveMetrics`、`syncMetrics`、`readMetrics`(`readTimeZone`)及`aggregateFunding.mjs`之`readBarGrid`(`aggregateFunding`、`aggregateMetrics`共用;W32);執行參數只經`readRunOpts`(`rd.int`);`Grep "readStrict\|getIntReader" src`為0 |
 | 組成路徑之參數 | `Grep "checkPathName\(\|checkPathRoot\(\|readFdData\(" src` | 見W23之站點全集(六個公開入口與`readFdData`)加metrics之`saveMetrics`、`syncMetrics`(name、type、symbol、opt.fdData)、`readMetrics`(三參數)、`downloadMetrics`(symbol;W32);`Grep "readKlineFdData\|single folder name" src test`為0;舊格式之`invalid name`、`invalid type`為0 |
 | 同步間隔之判定 | `Grep "readTimeSyncInterval\(" src` | `opts.mjs`(定義)、`syncData.mjs`、`fundingCommon.mjs`(`syncFunding`與`syncMetrics`用) |
-| 刪除檔案之站點 | `Grep "unlinkSync\|fsDeleteFileSafe\(" src` | `unlinkSync`為0;`fsDeleteFileSafe(`在`gaps.mjs`(紀錄檔1;W37)、`monthStore.mjs`(W19與W29之不合格且無筆之月檔1;W33) |
-| 寫檔之站點 | `Grep "fsWriteTextAtomic\(" src` 與 `Grep "writeFileSync\|renameSync\|rmSync" src` | 前者:`saveData.mjs`(分段檔)、`aggregateData.mjs`(合併檔)、`monthStore.mjs`(月檔)、`gaps.mjs`(紀錄檔)各1;後者為0(W37);`utimesSync`只在`saveData.mjs`與`aggregateData.mjs`,於寫完之後套在最終檔 |
+| 刪除檔案之站點 | `Grep "unlinkSync\|fsDeleteFileSafe\(" src` | `unlinkSync`為0;`fsDeleteFileSafe(`在`gaps.mjs`(紀錄檔1;W37)、`monthStore.mjs`(W19與W29之不合格且無筆之月檔1;W33)、`saveData.mjs`(`saveSegment`失敗時清除自己之暫存檔1;W37) |
+| 寫檔之站點 | `Grep "fsWriteTextAtomic\(" src` 與 `Grep "writeFileSync\|renameSync\|rmSync" src` | 前者:`saveData.mjs`(分段檔)、`aggregateData.mjs`(合併檔)、`monthStore.mjs`(月檔)、`gaps.mjs`(紀錄檔)各1;後者為0(W37);`utimesSync`只在`saveData.mjs`(`saveSegment`:套在暫存檔,其後才以`fsRenameFileSafe(`就位)與`aggregateData.mjs`(套在最終檔,理由見W37)各1 |
 | 資料夾之建立 | `Grep "fsCreateFolder\(" src` | 只在`folders.mjs`(1;W36) |
 | 檔案之狀態與內容之讀取 | `Grep "fsIsFile\(\|fsIsFolder\|existsSync\(" src` 與 `Grep "statSync\(\|readFileSync\(\|readdirSync\(" src` | 前者為0;後者只有`fileState.mjs`之`statSync(`與`monthStore.mjs`之`readdirSync(`各1(W43) |
 | 時、秒之加減 | `Grep "addHour\(\|addSecond\(" src` 與 `Grep "\.add\(-?[0-9a-z]+, '(hour\|second)'\)" src` | 前者只在`saveData.mjs`(各1);後者只剩`saveData.mjs`之一行註解(W34) |
-| 時刻與牆鐘字串之互轉 | `Grep "from 'dayjs" src`、`Grep "ot\.tz\(" src`、`Grep "datems2strTZ\|time2msTZ" src` | 第一項只有`opts.mjs`、`downloadData.mjs`;第二項只在`opts.mjs`(`isDayStart`);第三項只在`timeZone.mjs`(W41) |
+| 時刻與牆鐘字串之互轉 | `Grep "from 'dayjs" src`、`Grep "ot\.tz\(" src`、`Grep "datems2strTZ\|time2msTZ" src` | 第一項只有`opts.mjs`;第二項只在`opts.mjs`(`isDayStart`);第三項只在`timeZone.mjs`(W41) |
+| 時間輸入之判定與換算 | `Grep "isTimeInput\(\|timeInput2ms\(" src` | 定義於`timeZone.mjs`,呼叫只在`downloadData.mjs`(各2;W38) |
+| 十進位運算 | `Grep "decimal\.js" src` 與 `Grep "BigInt" src` | 前者只在`aggregateData.mjs`(W5);後者為0 |
 | `Retry-After`之判讀 | `Grep "retry-after\|parseRetryAfter" src` | `retryAfter.mjs`(定義)、`requestKlines.mjs`之`classifyResult`(W13) |
 | 錯誤之印出 | `Grep "getDiagBriefErr\(" src` 與 `Grep "err\.message\|err\.stack\|, err\)" src` | 前者見W42之站點;後者為0 |
 | 檔案名稱之印出 | `Grep "nameOf\(" src` | 定義於`folders.mjs`(`let nameOf = (`,不命中);呼叫:`saveData.mjs`2、`monthStore.mjs`2(W42) |
@@ -70,6 +72,7 @@
 
 ## 破壞性變更紀錄
 
+- 時間字串、回應列、寫檔與路徑之檢查收嚴(晚於1.0.111;W4、W11、W13、W14、W15、W19、W23、W29、W36、W37、W38、W41):見README〈Breaking changes〉之「時間字串、回應列、寫檔與路徑之檢查收嚴」.起訖以ISO形式且不帶時差給定、回應各列合格、檔案皆能寫入者之請求、檔案、console、回傳不變(`parity.mjs`、`parityFunding.mjs`對拍0處差異).`opts.mjs`不再匯出`isExistTime`,`timeZone.mjs`多匯出`isTimeInput`、`timeInput2ms`(皆內部).合併之加總與比較改用`decimal.js`(W5),結果逐字不變.
 - 檔案或資料夾種類不合者帶錯誤碼(晚於1.0.109;W36、W37、W42):見README〈Breaking changes〉之「檔案或資料夾種類不合者帶錯誤碼」.皆能正常讀寫者之請求、檔案、console、回傳不變.`src`未改,由wsemi 1.9.128之檔案函數帶入;期望值已依該版改寫,較舊之wsemi下`unit-monthStore` MS4(兩側)、`api-saveDataWrite` SW3、`api-funding` F12、`api-metrics` M9、`api-saveDataGaps` S24與S27b為紅.
 - 讀不到狀態時改為失敗(晚於1.0.108;W43、W15、W16、W19、W20、W29、W30、W36):見README〈Breaking changes〉之「讀不到狀態時改為失敗」.既有檔案與資料夾皆可讀取者之請求、檔案、console、回傳不變.`readGaps`、`openGapStore`、`parseGapFile`、`parseMonthFile`、`listMonthTags`由回空值改為拋錯;`folders.mjs`不再匯出`isFolder`(內部).需wsemi 1.9.127以上(`package.json`隨之).
 - 時間換算與主機脫鉤、`Retry-After`之文法、資金費率與metrics之端點格式、錯誤之印出(晚於1.0.107;W13、W22、W41、W42):見README〈Breaking changes〉之「時間換算與執行主機脫鉤」.主機與目標時區皆無日光節約且請求與寫檔皆成功者之請求、檔案、console、回傳不變(`parity.mjs`、`parityFunding.mjs`固定時鐘0處差異;前進式時鐘因讀取現在之次數減少而使修改時間與請求迄點差數毫秒).`monthStore.mjs`不再匯出`fmtTime`(內部).

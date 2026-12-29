@@ -215,11 +215,36 @@ describe('unit-checkDataComplete', function() {
         }
     })
 
-    it('U11b 列中有空欄時欄位不位移、判定正確', function() {
-        //R07: 以split切割保留空欄位置
+    it('U11b 任一列(末列、中間列、首列)有空欄(首欄、中間、末欄; 含全為空白者, 換行為LF或CRLF)即不完整, 原因invalidRow; 指數K線之0不算空欄', function() {
+        //W4: 確定無效之列視為不完整
         let base = mkCsv({ startMs: start4h, n: 47, dataSec: 14400 })
         let c = `${base}\n2026-09-29T20:00:00, 100.1, 100.9, 100.0, 100.5, , 2026-09-29T23:59:59, , 7, , `
-        assert.deepStrictEqual(checkDataComplete(c, { ...opt4h, mtimeMs: close4h + grace }), { complete: true, reason: '' })
+        let ck = (x) => checkDataComplete(x, { ...opt4h, mtimeMs: close4h + grace })
+        assert.deepStrictEqual(ck(c), { complete: false, reason: 'invalidRow' })
+        for (let eol of ['\n', '\r\n']) {
+            for (let index of [false, true]) {
+                let rows = mkCsv({ startMs: start4h, n: 48, dataSec: 14400, index }).split('\n')
+                assert.deepStrictEqual(ck(rows.join(eol)), { complete: true, reason: '' }, '前提: 無空欄者完整')
+                assert.deepStrictEqual(ck(`${rows.join(eol)}${eol}`), { complete: true, reason: '' }, '檔尾換行不算空欄')
+                for (let i of [0, 20, 47]) {
+                    for (let k of [0, 1, 5, 6, 7, 10]) {
+                        for (let blank of ['', '  ', '\t']) {
+                            let rs = rows.map((r, j) => (j === i ? r.split(', ').map((x, m) => (m === k ? blank : x)).join(',') : r))
+                            assert.deepStrictEqual(ck(rs.join(eol)), { complete: false, reason: 'invalidRow' }, `第${i}列第${k}欄 ${JSON.stringify([eol, blank])}`)
+                        }
+                    }
+                }
+            }
+        }
+    })
+
+    it('U11d 末列不足11欄(寫檔中斷)即不完整, 原因invalidRow', function() {
+        //W4: 末列殘缺; 分段檔每列11欄
+        let rows = mkCsv({ startMs: start4h, n: 48, dataSec: 14400 }).split('\n')
+        for (let n of [1, 6, 7, 10]) {
+            let c = [...rows.slice(0, 47), rows[47].split(', ').slice(0, n).join(', ')].join('\n')
+            assert.deepStrictEqual(checkDataComplete(c, { ...opt4h, mtimeMs: close4h + grace }), { complete: false, reason: 'invalidRow' }, `${n}欄`)
+        }
     })
 
     it('U12 CRLF換行與檔尾換行不影響筆數與末列解析', function() {

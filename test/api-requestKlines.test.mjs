@@ -277,7 +277,7 @@ describe('api-requestKlines', function() {
     })
 
     it('K15 K線之回應形狀不因重試迴圈一般化而放寬: 2xx之物件陣列、含非陣列之列者為 invalidResponse 而重試, data 為 null', async function() {
-        //W14、W17: K線之 ok 限回應為陣列且各列皆為陣列(資金費率之物件陣列不算)
+        //W14、W17: K線之 ok 限回應為陣列且各列皆合格(資金費率之物件陣列不算; 各欄之判定見 api-downloadDataRows 之 RW1)
         let objs = [{ symbol: 'TESTUSDT', fundingTime: 1, fundingRate: '0.0001' }]
         let mixed = [[1, '1', '2', '0', '1', '3', 2, '4', 5, '6', '7', '0'], { code: -1 }]
         script = [{ status: 200, body: objs }, { status: 200, body: mixed }]
@@ -385,36 +385,41 @@ describe('api-requestKlines', function() {
         assert.strictEqual(reqs.length, 2)
     })
 
-    it('K16 downloadData與downloadDataDetail: timeStart、timeEnd早於1970-01-01T00:00:00Z(文字之年份或依timeZone換算之毫秒)即拒、不送請求; 1970年起之各寫法照舊; 檢查順序不變', async function() {
-        //README〈Breaking changes〉: 時間下限1970-01-01T00:00:00Z; 文字之年份須>=1970, 且依timeZone換算之毫秒須>=0
+    it('K16 downloadData與downloadDataDetail: timeStart、timeEnd早於1970-01-01T00:00:00Z(文字之年份或換算之毫秒)與ISO形式以外之寫法即拒、不送請求; 1970年起之ISO寫法照送; 檢查順序不變', async function() {
+        //W35: 時間下限1970-01-01T00:00:00Z; 文字之年份須>=1970, 且換算之毫秒須>=0. W38: 只收ISO形式之日期或時刻(逐寫法之收拒見 unit-timeText)
+        let msg = (k) => `invalid ${k}: must be a date or time string YYYY-MM-DD or YYYY-MM-DDTHH:mm[:ss[.SSS]] (a time may end with Z or an offset such as +08:00) from 1970-01-01T00:00:00Z to 9999-12-31T23:59:59.999Z`
         let o = { timeZone: 'UTC', retryTimes: 0 }
         let ok = '2023-11-14T00:00:00'
         let is = (m) => (e) => e.message === m
         //bad, [值, 時區]: 兩判定皆不通過、只有文字判定擋得到、只有換算判定擋得到者
         let bad = [
             ['1969-12-31', 'UTC'], ['1969-12-31T23:59:59', 'UTC'], ['0099-12-31T23:59:59', 'UTC'], ['0000-01-01T00:00:00', 'UTC'], ['00991231', 'UTC'], ['0100-01-01T00:00:00', 'UTC'], ['1700000000000', 'UTC'], [' 1969-12-31', 'UTC'], ['12/31/1969', 'UTC'], ['1969-12-31T23:59:59Z', 'UTC'], ['-000050-01-01T00:00:00Z', 'UTC'], ['abc', 'UTC'],
-            //只有文字判定擋得到: 時間函式庫把0075年解為1975年; 原生解析把'Jan 2 0010'解為2010年、把無年份者自行補年; 西偏時區之1969-12-31T23:00換算為1970-01-01T04:00Z
-            ['0075-06-15', 'UTC'], ['Jan 2 0010', 'UTC'], ['1/2/20', 'UTC'], ['Jan 2', 'UTC'], ['1969-12-31T23:00:00', 'Etc/GMT+5'],
+            //時間函式庫把0075年解為1975年; 原生解析把'Jan 2 0010'解為2010年、把無年份者自行補年
+            ['0075-06-15', 'UTC'], ['Jan 2 0010', 'UTC'], ['1/2/20', 'UTC'], ['Jan 2', 'UTC'],
+            //只有文字判定擋得到: 換算後不早於下限而文字之年份為1969
+            ['1969-12-31T23:00:00', 'Etc/GMT+5'], ['1969-12-31T20:00:00-05:00', 'UTC'],
+            //年份>=1970而非ISO形式(修前由時間函式庫或原生Date自行解讀)
+            ['20231114', 'UTC'], ['2023/11/14 00:00', 'UTC'], [' 2023-11-14', 'UTC'], ['Nov 14 2023', 'UTC'], ['11/14/2023', 'UTC'], ['+002023-11-14T00:00:00Z', 'UTC'], ['Tue, 14 Nov 2023 00:00:00 -0500', 'UTC'],
             //只有換算判定擋得到: 年份1970而依時區換算為負值
             ['1970-01-01T00:00:00', '+08:00'], ['1970-01-01', 'Asia/Taipei'], ['1970-01-01T07:59:59', 'Asia/Taipei'],
         ]
         for (let [v, timeZone] of bad) {
             let oz = { timeZone, retryTimes: 0 }
-            await assert.rejects(downloadData(ep(), 'TESTUSDT', v, ok, '4h', oz), is('invalid timeStart'), `${v} ${timeZone}`)
-            await assert.rejects(downloadData(ep(), 'TESTUSDT', ok, v, '4h', oz), is('invalid timeEnd'), `${v} ${timeZone}`)
+            await assert.rejects(downloadData(ep(), 'TESTUSDT', v, ok, '4h', oz), is(msg('timeStart')), `${v} ${timeZone}`)
+            await assert.rejects(downloadData(ep(), 'TESTUSDT', ok, v, '4h', oz), is(msg('timeEnd')), `${v} ${timeZone}`)
         }
         //未給timeZone(Asia/Taipei)亦依該時區換算
-        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1970-01-01T00:00:00', ok, '4h', { retryTimes: 0 }), is('invalid timeStart'))
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1970-01-01T00:00:00', ok, '4h', { retryTimes: 0 }), is(msg('timeStart')))
         //saveData所經之downloadDataDetail為同一判定
-        await assert.rejects(downloadDataDetail(ep(), 'TESTUSDT', '0099-12-31T18:12:00', ok, '4h', o), is('invalid timeStart'))
-        await assert.rejects(downloadDataDetail(ep(), 'TESTUSDT', ok, '1970-01-01T00:00:00', '4h', { timeZone: '+08:00', retryTimes: 0 }), is('invalid timeEnd'))
+        await assert.rejects(downloadDataDetail(ep(), 'TESTUSDT', '0099-12-31T18:12:00', ok, '4h', o), is(msg('timeStart')))
+        await assert.rejects(downloadDataDetail(ep(), 'TESTUSDT', ok, '1970-01-01T00:00:00', '4h', { timeZone: '+08:00', retryTimes: 0 }), is(msg('timeEnd')))
         assert.strictEqual(reqs.length, 0, '拒絕前不送請求')
         //順序: endpoint、symbol在timeStart之前, timeStart在timeEnd之前(文字與換算兩判定皆是), 文字判定在interval之前
         await assert.rejects(downloadData('', 'TESTUSDT', '1969-01-01T00:00:00', ok, '4h', o), is('invalid endpoint'))
         await assert.rejects(downloadData(ep(), '', '1969-01-01T00:00:00', ok, '4h', o), is('invalid symbol'))
-        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1969-01-01T00:00:00', '', '4h', o), is('invalid timeStart'))
-        await assert.rejects(downloadData(ep(), 'TESTUSDT', ok, '1969-01-01T00:00:00', '', o), is('invalid timeEnd'))
-        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1970-01-01T00:00:00', '1970-01-01T01:00:00', '4h', { timeZone: '+08:00' }), is('invalid timeStart'))
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1969-01-01T00:00:00', '', '4h', o), is(msg('timeStart')))
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', ok, '1969-01-01T00:00:00', '', o), is(msg('timeEnd')))
+        await assert.rejects(downloadData(ep(), 'TESTUSDT', '1970-01-01T00:00:00', '1970-01-01T01:00:00', '4h', { timeZone: '+08:00' }), is(msg('timeStart')))
         let log = console.log
         console.log = () => {}
         try {
@@ -424,8 +429,8 @@ describe('api-requestKlines', function() {
                 await downloadData(ep(), 'TESTUSDT', v, ok, '4h', { timeZone, retryTimes: 0 })
                 assert.deepStrictEqual(reqs.map((q) => new URL(q, 'http://127.0.0.1').searchParams.get('startTime')), ['0'], `${v} ${timeZone}`)
             }
-            //年份>=1970之其他寫法照舊送出
-            for (let v of ['20231114', '2023/11/14 00:00', ' 2023-11-14', 'Nov 14 2023', '11/14/2023', '+002023-11-14T00:00:00Z', 'Tue, 14 Nov 2023 00:00:00 -0500']) {
+            //年份>=1970之ISO寫法照送
+            for (let v of ['2023-11-14', '2023-11-14T00:00', '2023-11-14 00:00:00', '2023-11-14T00:00:00.000', '2023-11-14T00:00:00Z', '2023-11-14T00:00:00-05:00']) {
                 reqs = []
                 await downloadData(ep(), 'TESTUSDT', v, '2023-11-16', '4h', o)
                 assert.strictEqual(reqs.length, 1, v)
@@ -438,6 +443,21 @@ describe('api-requestKlines', function() {
         finally {
             console.log = log
         }
+    })
+
+    it('K20 重試次數極多時, 每次等待仍為有限值: timeRetry為0者恆為0, 其餘為timeRetryMax', async function() {
+        //W13: 第i次重試前等timeRetry*3^(i-1)、不超過timeRetryMax; 修前約第650次起倍數溢位為Infinity, 乘以0得NaN
+        let n = 700
+        let run = async (o) => {
+            script = Array.from({ length: n + 1 }, () => ({ status: 500, body: 'e' }))
+            waits = []
+            let r = await requestKlines(ep(), params, getFetchOpts({ retryTimes: n, ...o }), {})
+            assert.deepStrictEqual([r.kind, r.attempts, waits.length], ['httpError', n + 1, n])
+            return [...new Set(waits)]
+        }
+        assert.deepStrictEqual(await run({ timeRetry: 0 }), [0])
+        assert.deepStrictEqual(await run({ timeRetry: 1000 }), [1000, 3000, 9000, 27000, 60000])
+        assert.deepStrictEqual(await run({ timeRetry: 1000, timeRetryMax: 0 }), [0])
     })
 
     //retryOnce, 以429與所給之Retry-After回應一次, 其後成功; 回傳 [重試前之等待, 請求數, 是否停止, 停止之種類]

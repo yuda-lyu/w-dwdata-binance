@@ -753,6 +753,25 @@ describe('api-metrics', function() {
         }), '前提: 末筆有空欄之根')
     })
 
+    it('M15 資料夾建不起來(fdData指向一般檔案、上層為檔案): 於任何請求之前以固定訊息 reject(不帶路徑, 錯誤碼於 code), 該檔不變; 全部之日皆無檔時資料夾已建而內無月檔', async function() {
+        //W36: 比照 saveData; 修前送出全部請求後才以 saveError 列於 failed
+        let fp = path.join(fdRoot, 'm15.txt')
+        fs.writeFileSync(fp, 'x', 'utf8')
+        for (let fdData of [fp, path.join(fp, 'sub')]) {
+            reqs = []
+            await assert.rejects(saveMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-01-29' }), (err) => {
+                assert.deepStrictEqual([err.message, typeof err.code], ['failed to create the data folder', 'string'])
+                return true
+            })
+            assert.strictEqual(reqs.length, 0)
+        }
+        assert.strictEqual(fs.readFileSync(fp, 'utf8'), 'x')
+        published = new Set()
+        let fdData = path.join(fdRoot, 'm15')
+        let r = await quiet(() => saveMetrics('BTC', 'metrics', ep(), SYM, { fdData, dayStart: '2024-02-03' }))
+        assert.deepStrictEqual([r.added, r.segments, fs.readdirSync(fdOf(fdData))], [0, [], []])
+    })
+
     it('M14 讀不到最新之月檔(狀態、大小、內容)或列舉資料夾失敗: saveMetrics 於任何連網之前以固定訊息 reject, 各月檔不變(交易所已不提供之日不遺失); readMetrics 以同一訊息拋出; 恢復後照常續抓', async function() {
         //W43(W29、W30): 當成不合格者會自較舊之末列重抓, 並以本次取得者覆寫該月檔
         let fdData = path.join(fdRoot, 'm14')

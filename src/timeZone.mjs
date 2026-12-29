@@ -1,5 +1,11 @@
 import datems2strTZ from 'wsemi/src/datems2strTZ.mjs'
 import time2msTZ from 'wsemi/src/time2msTZ.mjs'
+import timeTZ2ms from 'wsemi/src/timeTZ2ms.mjs'
+import isday from 'wsemi/src/isday.mjs'
+import istime from 'wsemi/src/istime.mjs'
+import istimems from 'wsemi/src/istimems.mjs'
+import istimeTZ from 'wsemi/src/istimeTZ.mjs'
+import istimemsTZ from 'wsemi/src/istimemsTZ.mjs'
 
 
 //時刻(毫秒)與目標時區之牆鐘時間字串之互轉(內部使用; K線、資金費率、metrics各檔共用之單一實作): 以wsemi之datems2strTZ、time2msTZ換算(偏移取自執行環境內建之Intl),
@@ -30,4 +36,59 @@ let time2ms = (t, timeZone, disambiguation = 'compatible') => {
 }
 
 
-export { ms2time, ms2tag, time2ms }
+//MS_MAX, 9999-12-31T23:59:59.999Z之毫秒
+let MS_MAX = 253402300799999
+
+
+/**
+ * 解析時間輸入(內部使用；downloadData之timeStart、timeEnd用)：日期'YYYY-MM-DD'，或時刻'YYYY-MM-DDTHH:mm'、'YYYY-MM-DDTHH:mm:ss'、'YYYY-MM-DDTHH:mm:ss.SSS'(日期與時刻間可為一個空白)；時刻之尾端可帶時差'Z'或'±hh:mm'。
+ * 本處只把空白換為'T'並補齊秒數，日期、時刻與時差是否存在由wsemi之isday、istime、istimems、istimeTZ、istimemsTZ判定(例如'2024-02-30'、'24:00'、'+24:00'無效)。
+ *
+ * @function parseTimeInput
+ * @param {*} v - 時間輸入
+ * @returns {Object|null} 回傳 { t, hasOffset }，t為補齊秒數之字串，hasOffset為是否帶時差；非字串、其他寫法或不存在者為null
+ */
+let parseTimeInput = (v) => {
+    if (typeof v !== 'string') {
+        return null
+    }
+    let s = v.charAt(10) === ' ' ? `${v.slice(0, 10)}T${v.slice(11)}` : v
+
+    //n, 尾端時差之長度; 16為時刻之最短寫法'YYYY-MM-DDTHH:mm', 不超過者之'-'屬日期
+    let n = 0
+    if (s.endsWith('Z')) {
+        n = 1
+    }
+    else if (s.length > 16 && '+-'.includes(s.charAt(s.length - 6))) {
+        n = 6
+    }
+    let body = s.slice(0, s.length - n)
+    if (body.length === 16) {
+        body = `${body}:00`
+    }
+    let hasOffset = n > 0
+    let t = `${body}${s.slice(s.length - n)}`
+    let ok = hasOffset ? istimeTZ(t) || istimemsTZ(t) : isday(t) || istime(t) || istimems(t)
+    return ok ? { t, hasOffset } : null
+}
+
+
+//isTimeInput, 時間輸入之寫法與存在與否(不含上下限; 不須時區)
+let isTimeInput = (v) => parseTimeInput(v) !== null
+
+
+//timeInput2ms, 時間輸入轉為毫秒: 帶時差者依其時差(與timeZone無關), 不帶者依timeZone(日期為其00:00; 不存在與出現兩次之時刻同time2ms); 無效者、帶時差而換算後超出9999-12-31T23:59:59.999Z者為NaN
+let timeInput2ms = (v, timeZone) => {
+    let r = parseTimeInput(v)
+    if (r === null) {
+        return NaN
+    }
+    if (!r.hasOffset) {
+        return time2ms(r.t, timeZone)
+    }
+    let ms = timeTZ2ms(r.t)
+    return ms <= MS_MAX ? ms : NaN
+}
+
+
+export { ms2time, ms2tag, time2ms, isTimeInput, timeInput2ms }

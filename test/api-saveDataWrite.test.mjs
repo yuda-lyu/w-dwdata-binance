@@ -230,11 +230,11 @@ describe('api-saveDataWrite', function() {
         assert.deepStrictEqual(csvs(fd), [`${tagOf(0)}.csv`, `${tagOf(1)}.csv`, `${tagOf(2)}.csv`], '其餘分段已寫成')
     })
 
-    it('SW5 分段檔經同夾暫存檔再改名寫入, 修改時間設於最終檔(請求前之時刻), 內容為各列以 \\n 相接, 完成後不留暫存檔', async function() {
-        //W37(P4): 先寫暫存檔再改名; utimes 套在最終檔上; 內容逐字同修前
+    it('SW5 分段檔經同夾暫存檔再改名寫入: 修改時間設於暫存檔, 改名就位之當下即為請求前之時刻; 內容為各列以 \\n 相接, 完成後不留暫存檔', async function() {
+        //W37(P4): 先寫暫存檔並設好其修改時間再改名; 分段檔就位後任一時刻之修改時間皆不晚於請求時刻; 內容逐字同修前
         let fd = fdOf('sw5')
         let writes = []
-        let renames = []
+        let renames = [] //[來源, 目標, 改名前來源之修改時間]
         let utimes = []
         let wf = fs.writeFileSync
         let rn = fs.renameSync
@@ -244,7 +244,7 @@ describe('api-saveDataWrite', function() {
             return wf(p, ...a)
         }
         fs.renameSync = (a, b) => {
-            renames.push([String(a), String(b)])
+            renames.push([String(a), String(b), fs.statSync(a).mtimeMs])
             return rn(a, b)
         }
         fs.utimesSync = (p, ...a) => {
@@ -263,17 +263,20 @@ describe('api-saveDataWrite', function() {
         let segFiles = [0, 1, 2].map((k) => path.join(fd, `${tagOf(k)}.csv`))
         let inFd = (p) => path.dirname(path.resolve(p)).toLowerCase() === path.resolve(fd).toLowerCase()
         let segWrites = writes.filter((p) => inFd(p) && !/_gaps/.test(p))
-        let reTmp = new RegExp(`^\\d{14}\\.csv\\.${process.pid}-[0-9a-z]+-[0-9a-z]+\\.tmp$`)
+        let same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase()
         assert.strictEqual(segWrites.length, 3)
         for (let p of segWrites) {
-            assert.ok(reTmp.test(path.basename(p)), `暫存名: ${path.basename(p)}`)
+            assert.ok(/^\d{14}\.csv\..+\.tmp$/.test(path.basename(p)), `只寫暫存檔: ${path.basename(p)}`)
         }
-        let segRenames = renames.filter(([, b]) => segFiles.some((f) => path.resolve(f).toLowerCase() === path.resolve(b).toLowerCase()))
+        let segRenames = renames.filter(([, b]) => segFiles.some((f) => same(f, b)))
         assert.strictEqual(segRenames.length, 3)
-        for (let [a, b] of segRenames) {
+        let reTmp = new RegExp(`^\\d{14}\\.csv\\.${process.pid}-[0-9a-z]+\\.tmp$`) //同一行程之各次寫入以亂數部分區分, 不得為空
+        for (let [a, b, m] of segRenames) {
             assert.ok(reTmp.test(path.basename(a)) && path.basename(a).startsWith(path.basename(b)), `${path.basename(a)} -> ${path.basename(b)}`)
+            let q = reqs[segFiles.findIndex((f) => same(f, b)) === 2 ? 0 : segFiles.findIndex((f) => same(f, b)) === 1 ? 1 : 2] //由新到舊請求
+            assert.ok(m >= tBefore - 5 && m <= q.at + 5, `就位當下之修改時間不晚於請求時刻: ${path.basename(b)} mtime=${m} recv=${q.at}`)
         }
-        assert.deepStrictEqual(utimes.filter((p) => inFd(p)).map((p) => path.resolve(p).toLowerCase()).sort(), segFiles.map((p) => path.resolve(p).toLowerCase()).sort(), '修改時間設於最終檔')
+        assert.deepStrictEqual(utimes.filter((p) => inFd(p)).map((p) => path.resolve(p).toLowerCase()).sort(), segRenames.map(([a]) => path.resolve(a).toLowerCase()).sort(), '修改時間設於就位前之暫存檔')
         assert.deepStrictEqual(others(fd), ['_gaps.json'].filter((n) => fs.existsSync(path.join(fd, n))), '不留暫存檔')
         //內容: 自第一根起各列以 \n 相接, 欄位同修前(開始時間, 開高低收量, 結束時間, 成交金額, 筆數, 主動買量, 主動買額)
         for (let k of [0, 1]) {
@@ -320,13 +323,14 @@ describe('api-saveDataWrite', function() {
         assert.strictEqual(csvs(fdOf('sw6-ok')).length, 3)
     })
 
-    it('SW7 時間須為存在之日期時刻: downloadData 之 timeStart、timeEnd 與 saveData 之 dayStart 為 2024-02-30、2023-02-29、13 月、25 時等進位後才存在者即拒(固定訊息), 先於任何連網; 閏日與既有之寬鬆寫法照用', async function() {
+    it('SW7 時間須為存在之日期時刻: downloadData 之 timeStart、timeEnd 與 saveData 之 dayStart 為 2024-02-30、2023-02-29、13 月、25 時等進位後才存在者即拒(固定訊息), 先於任何連網; 閏日與ISO形式之各寫法照用, 斜線日期等不收', async function() {
         //W38(BN5): 時間函式庫會把 2024-02-30 靜默進位為 03-01, 改抓別一天之資料; 給了而無效即拒(資料口徑)
-        let bad = ['2024-02-30T00:00:00', '2023-02-29T00:00:00', '2024-13-01T00:00:00', '2024-04-31T08:00:00', '2024-01-01T24:00:00', '2024-01-01T10:60:00', '2024-01-01T10:00:60', '2024-00-10T00:00:00', '2024-01-00T00:00:00', '2023/02/30', '2024-02-30 08:00:00']
+        let msg = (k) => `invalid ${k}: must be a date or time string YYYY-MM-DD or YYYY-MM-DDTHH:mm[:ss[.SSS]] (a time may end with Z or an offset such as +08:00) from 1970-01-01T00:00:00Z to 9999-12-31T23:59:59.999Z`
+        let bad = ['2024/02/29', '2023/11/14', '2024-02-30T00:00:00', '2023-02-29T00:00:00', '2024-13-01T00:00:00', '2024-04-31T08:00:00', '2024-01-01T24:00:00', '2024-01-01T10:60:00', '2024-01-01T10:00:60', '2024-00-10T00:00:00', '2024-01-00T00:00:00', '2023/02/30', '2024-02-30 08:00:00']
         for (let v of bad) {
             reqs = []
-            await assert.rejects(downloadData(ep(), 'TESTUSDT', v, '2024-03-05T00:00:00', '4h', { timeZone: 'UTC' }), (err) => err.message === 'invalid timeStart', `timeStart ${v}`)
-            await assert.rejects(downloadData(ep(), 'TESTUSDT', '2024-01-05T00:00:00', v, '4h', { timeZone: 'UTC' }), (err) => err.message === 'invalid timeEnd', `timeEnd ${v}`)
+            await assert.rejects(downloadData(ep(), 'TESTUSDT', v, '2024-03-05T00:00:00', '4h', { timeZone: 'UTC' }), (err) => err.message === msg('timeStart'), `timeStart ${v}`)
+            await assert.rejects(downloadData(ep(), 'TESTUSDT', '2024-01-05T00:00:00', v, '4h', { timeZone: 'UTC' }), (err) => err.message === msg('timeEnd'), `timeEnd ${v}`)
             assert.strictEqual(reqs.length, 0, `${v} 先於任何連網`)
         }
         for (let v of ['2024-02-30', '2023-02-29', '2024-13-01', '2024-04-31']) {
@@ -335,8 +339,8 @@ describe('api-saveDataWrite', function() {
             assert.strictEqual(reqs.length, 0)
         }
         assert.strictEqual(fs.existsSync(path.join(fdRoot, 'sw7')), false, '不建夾')
-        //合格: 閏日、月底、既有之寬鬆寫法(斜線日期、空白分隔)
-        for (let v of ['2024-02-29T00:00:00', '2024-02-29T23:59:59', '2023-12-31T23:59:59', '2024-01-01T00:00:00', '2024/02/29', '2023/11/14', '2023-11-14 08:00:00', '2023-11-14T08:00', '2023-11-14']) {
+        //合格: 閏日、月底、日期、時分、空白分隔
+        for (let v of ['2024-02-29T00:00:00', '2024-02-29T23:59:59', '2023-12-31T23:59:59', '2024-01-01T00:00:00', '2023-11-14 08:00:00', '2023-11-14T08:00', '2023-11-14']) {
             reqs = []
             await quiet(async () => {
                 await downloadData(ep(), 'TESTUSDT', v, '2024-03-05T00:00:00', '4h', { timeZone: 'UTC' })
@@ -386,13 +390,18 @@ describe('api-saveDataWrite', function() {
         }
     })
 
-    it('SW9 分段檔之修改時間設不了時, saveData 以固定訊息 reject(不帶路徑, 錯誤碼於 code), 其餘分段照常處理', async function() {
-        //W37(P2、P4): 寫檔後之 utimes 失敗須與寫檔失敗同樣處置
+    it('SW9 分段檔之修改時間設不了時: 該段不就位(既有之檔與其修改時間不變、原無檔者仍無檔、不留暫存檔), 以固定訊息 reject(不帶路徑, 錯誤碼於 code), 其餘分段照常處理; 下一輪必重抓', async function() {
+        //W37(P2、P4): 修前檔案先就位再設修改時間, 設定失敗時以較晚之寫入時刻留存, 日後把未收棒之末根當成已定稿
         let fd = fdOf('sw9')
+        fs.mkdirSync(fd, { recursive: true })
+        let fp1 = path.join(fd, `${tagOf(1)}.csv`)
+        let old = `${fmt(segStart(1))}, 1, 1, 1, 1, 1, ${fmt(segStart(1) + ivMs - 1)}, 1, 1, 1, 1`
+        fs.writeFileSync(fp1, old, 'utf8') //不完整(只有1根)之舊檔; k=0無檔
+        fs.utimesSync(fp1, new Date(segStart(1)), new Date(segStart(1)))
         let ut = fs.utimesSync
-        let n = 0
         fs.utimesSync = (p, ...a) => {
-            if (path.dirname(path.resolve(String(p))).toLowerCase() === path.resolve(fd).toLowerCase() && n++ === 1) {
+            let n = path.basename(String(p))
+            if (path.dirname(path.resolve(String(p))).toLowerCase() === path.resolve(fd).toLowerCase() && (n.startsWith(tagOf(0)) || n.startsWith(tagOf(1)))) {
                 throw Object.assign(new Error(`denied ${p}`), { code: 'EACCES' })
             }
             return ut(p, ...a)
@@ -405,8 +414,41 @@ describe('api-saveDataWrite', function() {
         finally {
             fs.utimesSync = ut
         }
-        assert.strictEqual(csvs(fd).length, 3, '其餘分段已寫成(含修改時間設不了之那一段, 內容已落地)')
+        assert.deepStrictEqual(csvs(fd), [`${tagOf(1)}.csv`, `${tagOf(2)}.csv`], '其餘分段已寫成, 設不了者不就位')
+        assert.deepStrictEqual([fs.readFileSync(fp1, 'utf8'), fs.statSync(fp1).mtimeMs], [old, segStart(1)], '既有之檔與其修改時間不變')
         assert.deepStrictEqual(others(fd), [], '不留暫存檔')
+        //可設定後之下一輪: 兩段皆重抓並補齊
+        reqs = []
+        await quiet(() => saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw9')))
+        assert.deepStrictEqual(reqs.map((q) => q.startTime), [segStart(2), segStart(1), segStart(0)])
+        assert.deepStrictEqual(csvs(fd).length, 3)
+        assert.strictEqual(fs.readFileSync(fp1, 'utf8').split('\n').length, segMs / ivMs)
+    })
+
+    it('SW10 既有之分段檔有空欄之列(舊版曾把欄數不足之列存下)者為不完整而重抓; 重抓仍得無效回應時既有之檔原樣保留', async function() {
+        //W4: 確定無效之列視為不完整(reason 為 invalidRow); W14: 欄數不足之回應重試用盡為 invalidResponse, 不寫檔
+        let fd = fdOf('sw10')
+        await quiet(() => saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw10')))
+        let fp0 = path.join(fd, `${tagOf(0)}.csv`)
+        let good = fs.readFileSync(fp0, 'utf8')
+        let mtime = fs.statSync(fp0).mtime
+        let ls = good.split('\n')
+        ls[5] = ls[5].split(', ').slice(0, 7).concat(['', '', '', '']).join(', ') //7欄之列經舊版寫出之樣態
+        let bad = ls.join('\n')
+        fs.writeFileSync(fp0, bad, 'utf8')
+        fs.utimesSync(fp0, mtime, mtime)
+        let dry = await quiet(() => saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw10', { useDryRun: true })))
+        assert.deepStrictEqual(dry.items.map((v) => [v.tag, v.reason]), [[tagOf(2), 'latest'], [tagOf(0), 'invalidRow']])
+        //重抓仍得欄數不足之列
+        mode.body = JSON.stringify([rowOf(segStart(0)).slice(0, 7)])
+        reqs = []
+        let r = await quiet(() => saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw10', { retryTimes: 1 })))
+        assert.deepStrictEqual([reqs.length, r.failed.map((v) => [v.tag, v.kind, v.attempts])], [4, [[tagOf(2), 'invalidResponse', 2], [tagOf(0), 'invalidResponse', 2]]])
+        assert.deepStrictEqual([fs.readFileSync(fp0, 'utf8'), fs.statSync(fp0).mtimeMs], [bad, mtime.getTime()], '既有之檔原樣保留')
+        //恢復後補齊
+        mode.body = null
+        await quiet(() => saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', optOf('sw10')))
+        assert.strictEqual(fs.readFileSync(fp0, 'utf8'), good)
     })
 
 })

@@ -4,6 +4,7 @@ import { METRICS_COLS, METRICS_OPTS, isValue, fetchMetricsDays, getMetricsHooks,
 import { parseMonthFile, scanMonths, saveMonthRows, readMonthRows } from './monthStore.mjs'
 import { checkEndpoint, readTimeZone, readDayStart, readRunOpts } from './fundingCommon.mjs'
 import { getReader, getNetReader } from './opts.mjs'
+import { ensureFolder } from './folders.mjs'
 import { checkPathRoot, checkPathName, readFdData } from './checkPaths.mjs'
 import { ms2time, time2ms } from './timeZone.mjs'
 
@@ -63,7 +64,7 @@ let parseMetricsFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
 /**
  * 下載並儲存幣安USDⓈ-M合約之metrics歷史(公開資料檔之日檔)，可自上次已存之末筆續抓(重跑不重複、不遺漏已取得之日)。
  * 存於'<fdData>/<name>/<type>/metrics/'資料夾，每月(依opt.timeZone之該月1日00:00起)一個檔'YYYYMM01000000.csv'，每列為'時間字串, 毫秒, sum_open_interest, sum_open_interest_value, count_toptrader_long_short_ratio, sum_toptrader_long_short_ratio, count_long_short_ratio, sum_taker_long_short_vol_ratio'(數值為交易所之原字串，空值為空欄)。資料夾名'metrics'不是週期鍵，故與K線、資金費率之資料夾不共用(即使type相同)。
- * 續抓：由新到舊找第一個合格之月檔(見parseMetricsFile)，自其末列之時刻(含；所在之UTC日之檔重新請求)至現在(無合格之月檔時自opt.dayStart之00:00起)，逐UTC日請求(見fetchMetricsDays；尚未結束之日不請求)；取得之各列依所屬之月併入，寫入前重讀該月檔、只加既有者所無之時刻，以寫暫存檔再改名之方式覆寫；無新列之月不寫(不改修改時間)。
+ * 續抓：由新到舊找第一個合格之月檔(見parseMetricsFile)，自其末列之時刻(含；所在之UTC日之檔重新請求)至現在(無合格之月檔時自opt.dayStart之00:00起)，逐UTC日請求(見fetchMetricsDays；尚未結束之日不請求)；取得之各列依所屬之月併入，寫入前重讀該月檔、只加既有者所無之時刻，以寫暫存檔再改名之方式覆寫；無新列之月不寫(不改修改時間)。資料夾於送出請求前即建立，故全部之日皆無檔時亦存在(內無月檔)。
  * 完整性：請求之各日皆取得合格之日檔或無檔(HTTP 404)即為取完(complete為true)；無檔之日列於missingDays(不算失敗；其後之日取得時，續抓之起點越過該日，該日不再請求)。某日失敗時，其前之各日照存、complete為false並列於failed，下次自新的末筆續抓；寫檔失敗時不再寫其後之月(免得留下中間缺月)。
  * 不合格之月檔：比合格之最新月檔新者視為不存在(自合格者之末列重抓，有新列即覆寫)；本次取完、取得至少一列且該月整月在請求之起點之後而無任何列者，刪除該檔。較舊者不檢查(readMetrics讀取時檢查並拋錯)。手動重置：刪除資料夾(下次自dayStart重抓)，或刪除自某月起之全部月檔(下次自剩餘之末列續抓)；只刪中間之月檔不會被補回。
  * 讀不到既有之月檔(權限、占用、開檔數過多等)之處置同saveFunding：找續抓之起點時於任何連網前以固定訊息拒絕，寫入前重讀時同寫檔失敗，刪除前重讀時不刪除；既有之月檔皆不動。
@@ -80,7 +81,7 @@ let parseMetricsFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadData
  * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)；已有合格之月檔者自其末列續抓。決定資料口徑，給了而無效即拒絕
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與月檔之分月所用之時區；決定資料口徑，給了而無效即拒絕
- * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，給了而無效(非字串、空字串、含NUL)即拒絕
+ * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，給了而無效(規則同saveData)即拒絕；指向一般檔案或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)
  * @param {Integer} [opt.timeRequestGap=100] - 相鄰兩次請求至少相隔之毫秒數(見downloadMetrics)
  * @param {Integer} [opt.retryTimes=3] - 請求失敗後之重試次數
  * @param {Integer} [opt.timeRetry=1000] - 重試之間隔基數(毫秒)
@@ -111,6 +112,7 @@ let saveMetrics = async (name, type, endpoint, symbol, opt = {}) => {
 
     //fd
     let fd = path.resolve(fdData, name, type, METRICS_FOLDER)
+    ensureFolder(fd) //先於任何連網建立(資料夾可為目錄連結), 建不起來即拋(固定訊息), 免得下載後才發現無處可存
 
     //sc, 續抓之起點: 合格之最新月檔之末列時刻(含), 無則dayStart之00:00
     let sc = scanMonths(fd, timeZone, METRICS_STORE)

@@ -1,6 +1,8 @@
 import get from 'lodash-es/get.js'
-import some from 'lodash-es/some.js'
+import trim from 'lodash-es/trim.js'
 import isarr from 'wsemi/src/isarr.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
+import isenum from 'wsemi/src/isenum.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import timers from './timers.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
@@ -150,18 +152,35 @@ let requestOnce = async (endpoint, params, timeRequest, body) => {
 
 
 /**
- * K線端點之2xx回應是否合格：回應為陣列且各列皆為陣列(含空陣列)。classifyResult未給isData時之預設。
+ * K線回應之一列是否合格(內部使用)：為陣列且至少11欄(輸出所用之欄)，開盤時間(第0欄)與收盤時間(第6欄)為0起之毫秒時間戳，開高低收量(第1~5欄)為有限之數字或數字字串，成交金額、筆數、主動買入量與額(第7~10欄)不為空。
+ * 第7~10欄只檢查不為空，不檢查是否為數字：指數類之K線無此數據，其值由交易所填(溢價指數為0)，無法由既有之資料確定恆為數字；空者則不收，因分段檔之空欄即視為不完整(見checkDataComplete)。
+ *
+ * @function isKlineRow
+ * @param {*} v - 回應之一列
+ * @returns {Boolean} 回傳是否合格
+ */
+let isKlineRow = (v) => {
+    if (!isarr(v) || v.length < 11) {
+        return false
+    }
+    let isTs = (x) => iseint(x, { use: 'timestamp', min: 0 })
+    return isTs(v[0]) && isTs(v[6]) && v.slice(1, 6).every((x) => isenum(x)) && v.slice(7, 11).every((x) => trim(x) !== '')
+}
+
+
+/**
+ * K線端點之2xx回應是否合格：回應為陣列且各列皆合格(見isKlineRow；含空陣列)。classifyResult未給isData時之預設。
  *
  * @function isKlineData
  * @param {*} data - 回應之內容
  * @returns {Boolean} 回傳是否合格
  */
-let isKlineData = (data) => isarr(data) && !some(data, (v) => !isarr(v))
+let isKlineData = (data) => isarr(data) && data.every(isKlineRow)
 
 
 /**
  * 將一次請求之結果分類。
- * kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回應為陣列、各列皆為陣列，含空陣列)、'invalidResponse'(HTTP 2xx而回應不合格，例如代理或防火牆之HTML頁面)、'rateLimited'(429)、'banned'(418)、'blocked'(403)、'badRequest'(400，交易對、週期或參數有誤)、'httpError'(其餘之HTTP狀態)、'timeout'(逾時)、'network'(連線錯誤等無回應)。
+ * kind：'ok'(HTTP 2xx且回應合格：未給isData時為K線之形狀，即回應為陣列、各列皆合格，含空陣列；見isKlineData)、'invalidResponse'(HTTP 2xx而回應不合格，例如代理或防火牆之HTML頁面)、'rateLimited'(429)、'banned'(418)、'blocked'(403)、'badRequest'(400，交易對、週期或參數有誤)、'httpError'(其餘之HTTP狀態)、'timeout'(逾時)、'network'(連線錯誤等無回應)。
  *
  * @function classifyResult
  * @param {Object} rr - requestOnce之回傳{ response, err, aborted }，response為{ status, headers(Headers，讀Retry-After), data, url }，err為{ code }
@@ -213,7 +232,7 @@ let classifyResult = (rr, isData = isKlineData) => {
 }
 
 
-//KLINE_SHAPE, K線端點之回應形狀(各列為陣列)與2xx回應後之頻率節制(等待100毫秒; 幣安limit: 2400 requests per minute)
+//KLINE_SHAPE, K線端點之回應形狀(各列合格)與2xx回應後之頻率節制(等待100毫秒; 幣安limit: 2400 requests per minute)
 let KLINE_SHAPE = {
     isData: isKlineData,
     afterOk: () => delay(100),
@@ -282,7 +301,7 @@ let requestRows = async (endpoint, params, fo, ctx = {}, hooks = {}, shape = KLI
             break
         }
         i++
-        let w = Math.min(fo.timeRetry * (3 ** (i - 1)), fo.timeRetryMax)
+        let w = Math.min(fo.timeRetry * Math.min(3 ** (i - 1), fo.timeRetryMax), fo.timeRetryMax) //倍數先封頂再乘: 重試約650次後倍數為Infinity, 乘以timeRetry 0得NaN
         if (c.kind === 'rateLimited' && c.retryAfter !== null) {
             w = c.retryAfter
         }
@@ -303,7 +322,7 @@ let requestRows = async (endpoint, params, fo, ctx = {}, hooks = {}, shape = KLI
 
 
 /**
- * 以重試取得一段K線之回應(內部使用)：requestRows配K線之形狀(回應為陣列且各列皆為陣列；2xx回應之後等待100毫秒)。
+ * 以重試取得一段K線之回應(內部使用)：requestRows配K線之形狀(回應為陣列且各列皆合格，見isKlineData；2xx回應之後等待100毫秒)。
  *
  * @async
  * @function requestKlines

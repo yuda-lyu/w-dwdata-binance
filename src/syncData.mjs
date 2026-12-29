@@ -88,8 +88,8 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
     //timeSyncInterval, 判定同syncFunding(readTimeSyncInterval): 超過計時器上限者setInterval會改以1毫秒觸發, 與非十進位整數之寫法及其他無效值皆改用預設(opt.debug時警告)
     let timeSyncInterval = readTimeSyncInterval(rd)
 
-    //timeBudget, 每輪處理舊分段之時間上限, 取同步間隔之80%, 令單輪於下次觸發前結束而不被重入旗標略過
-    let timeBudget = Math.floor(timeSyncInterval * 0.8)
+    //timeBudget, 每輪處理舊分段之時間上限, 取同步間隔之80%, 令單輪於下次觸發前結束而不被重入旗標略過; 至少1毫秒(間隔為1時80%取整為0, 而0於saveData為不限時間)
+    let timeBudget = Math.max(1, Math.floor(timeSyncInterval * 0.8))
 
     //useShowLog
     let useShowLog = rd('useShowLog', false, isbol, 'a boolean', 'false')

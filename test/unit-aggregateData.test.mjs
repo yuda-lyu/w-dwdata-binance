@@ -4,7 +4,7 @@ import path from 'path'
 import ot from 'dayjs'
 import utc from 'dayjs/plugin/utc.js'
 import timezone from 'dayjs/plugin/timezone.js'
-import aggregateData from '../src/aggregateData.mjs'
+import aggregateData, { decSum } from '../src/aggregateData.mjs'
 import { getIntervalPlan } from '../src/intervals.mjs'
 
 
@@ -115,6 +115,75 @@ describe('unit-aggregateData', function() {
         let out = fs.readFileSync(`${fdAgg}/${ot.tz(t0, tz).format('YYYYMMDDHHmmss')}.csv`, 'utf8').split('\n')
         //量: -5.5+2+1=-2.5; 筆數: -3+1+1=-1; 主動買入量: -1+0.5+0.5=0.0(不為 -0.0); 主動買入額: -1+0.25+0.25=-0.50
         assert.strictEqual(out[0], [fmt(t0), '1.0', '2.0', '0.5', '1.5', '-2.5', fmt(t0 + 6 * H - 1000), '0', '-1', '0.0', '-0.50'].join(', '))
+    })
+
+    it('A5 加總為十進位精確值(不經浮點、不捨入、不用指數寫法): 以整數運算獨立重算之隨機案與界線案逐字相同', function() {
+        //規格: 量、成交額、筆數、主動買入量與額=十進位精確加總, 小數位數取各根之最大者
+        //oracle, 各值乘以10^位數後以BigInt相加, 再插回小數點
+        let oracle = (ss) => {
+            let scale = Math.max(...ss.map((s) => (s.split('.')[1] || '').length))
+            let v = 0n
+            for (let s of ss) {
+                let [a, b = ''] = s.replace('-', '').split('.')
+                v += BigInt(`${a}${b.padEnd(scale, '0')}`) * (s[0] === '-' ? -1n : 1n)
+            }
+            let t = String(v < 0n ? -v : v).padStart(scale + 1, '0')
+            return `${v < 0n ? '-' : ''}${scale > 0 ? `${t.slice(0, -scale)}.${t.slice(-scale)}` : t}`
+        }
+        //rnd, 固定種子之亂數(可重現)
+        let seed = 20261229
+        let rnd = (n) => {
+            seed = (seed * 48271) % 2147483647
+            return seed % n
+        }
+        let digits = (n) => Array.from({ length: n }, () => rnd(10)).join('')
+        for (let i = 0; i < 3000; i++) {
+            let ss = Array.from({ length: 1 + rnd(24) }, () => {
+                let b = rnd(4) === 0 ? '' : `.${digits(1 + rnd(20))}`
+                return `${rnd(3) === 0 ? '-' : ''}${rnd(5) === 0 ? '0' : digits(1 + rnd(25))}${b}`
+            })
+            assert.strictEqual(decSum(ss), oracle(ss), ss.join(' '))
+        }
+        //手算之界線: 浮點會有誤差者、相消為0(不帶負號而保留位數)、極大與極小相加、補0之位數
+        for (let [ss, exp] of [
+            [['0.1', '0.2'], '0.3'],
+            [['-0.00', '0'], '0.00'],
+            [['-1.5', '1.50'], '0.00'],
+            [['1000000000000000000000000', '0.00000000000000000001'], '1000000000000000000000000.00000000000000000001'],
+            [['0.00000000000000000001'], '0.00000000000000000001'],
+            [['1.10', '2.2'], '3.30'],
+            [['007.5'], '7.5'],
+        ]) {
+            assert.strictEqual(decSum(ss), exp, ss.join(' '))
+        }
+    })
+
+    it('A6 高與低之比較為十進位精確比較: 只差第20位小數、整數部分超過浮點精度、位數不同而值相等(取先出現者)皆正確', function() {
+        //規格: 高=最高、低=最低
+        let tz = 'Asia/Taipei'
+        let today = ot.tz(Date.now(), tz).format('YYYY-MM-DD')
+        let dayStart = ot.tz(`${today}T00:00:00`, tz).add(-3, 'day').format('YYYY-MM-DD')
+        let plan = getIntervalPlan('6hr', { timeZone: tz, dayStart })
+        let t0 = ot.tz(`${dayStart}T00:00:00`, tz).valueOf()
+        let fmt = (ms) => ot.tz(ms, tz).format('YYYY-MM-DDTHH:mm:ss')
+        let b = 2 * H
+        let cases = [
+            //[三根之高, 三根之低, 應得之高, 應得之低]
+            [['1.00000000000000000001', '1.00000000000000000002', '1.0'], ['0.5', '0.49999999999999999999', '0.50000000000000000000'], '1.00000000000000000002', '0.49999999999999999999'],
+            [['90071992547409920', '90071992547409921', '90071992547409919'], ['90071992547409910', '90071992547409909', '90071992547409911'], '90071992547409921', '90071992547409909'],
+            [['2.0', '2.00', '2'], ['1', '1.0', '1.00'], '2.0', '1'],
+            [['-0.1', '-0.09', '-0.11'], ['-0.2', '-0.19', '-0.21'], '-0.09', '-0.21'],
+        ]
+        for (let [i, [hs, ls, hi, lo]] of cases.entries()) {
+            let fdBase = path.resolve(fdRoot, `T6-${i}`, 'price', '2hr')
+            let fdAgg = path.resolve(fdRoot, `T6-${i}`, 'price', plan.key)
+            fs.mkdirSync(fdBase, { recursive: true })
+            let rows = hs.map((h, k) => [fmt(t0 + k * b), '1.0', h, ls[k], '1.5', '1', fmt(t0 + (k + 1) * b - 1000), '0', '1', '0', '0'].join(', '))
+            fs.writeFileSync(`${fdBase}/${ot.tz(t0, tz).format('YYYYMMDDHHmmss')}.csv`, rows.join('\n'), 'utf8')
+            aggregateData({ fdBase, fdAgg, plan, timeZone: tz, dayStart, timeGrace: 60000 })
+            let out = fs.readFileSync(`${fdAgg}/${ot.tz(t0, tz).format('YYYYMMDDHHmmss')}.csv`, 'utf8').split('\n')[0].split(', ')
+            assert.deepStrictEqual([out[2], out[3]], [hi, lo], `第${i}案`)
+        }
     })
 
     it('A4 本輪無任何目標根可輸出而合併分段檔已存在: 不改寫該檔, timeLast 仍為檔內末列', function() {

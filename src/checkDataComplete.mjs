@@ -11,12 +11,16 @@ import { checkZoneName } from './intervals.mjs'
 import { time2ms } from './timeZone.mjs'
 
 
+//reBlankCol, 某列有空欄(首欄、中間或末欄; 換行可為CRLF)
+let reBlankCol = /(^|,)[ \t]*,|,[ \t\r]*$/m
+
+
 /**
  * 判斷分段檔內容是否完整，供saveData決定是否重抓。
- * 完整須同時滿足：有內容、末列可解析(開始與結束時間為存在之日期時刻'YYYY-MM-DDTHH:mm:ss')、筆數等於分段應有筆數、檔案修改時間不早於末列名目收棒時刻加寬限。
+ * 完整須同時滿足：有內容、任一列皆無空欄、末列可解析(至少11欄，開始與結束時間為存在之日期時刻'YYYY-MM-DDTHH:mm:ss')、筆數等於分段應有筆數、檔案修改時間不早於末列名目收棒時刻加寬限。
  * 末列名目收棒時刻為末列開始時間加每筆時長，不採用檔內結束時間欄，因幣安於停機時段之歷史K線結束時間本即早於名目收棒。
  * 時區有日光節約時間而末列開始時間落在秋季重複之時段者取較晚者(不提早判為已收棒)。
- * 檔案修改時間由saveData於寫檔後設為送出請求前之時刻，作為資料擷取時刻之保守下界；幣安於名目收棒後仍可能短暫回傳非定稿值，故須再加寬限。
+ * 檔案修改時間由saveData設為送出請求前之時刻，作為資料擷取時刻之保守下界；幣安於名目收棒後仍可能短暫回傳非定稿值，故須再加寬限。
  *
  * @function checkDataComplete
  * @param {String} c - 分段檔內容(CSV字串)
@@ -26,7 +30,7 @@ import { time2ms } from './timeZone.mjs'
  * @param {Number} opt.mtimeMs - 檔案修改時間(毫秒；有限數)，未給或無效時無法確認是否已收棒而回傳不完整('noMtime')
  * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數(0至2147483647之整數，接受數字字串)；給了而無效(負數、小數、Infinity、NaN、'0x10'、超過上限)改用預設，不拋(Infinity會使分段永遠被判為未收棒而每次重抓，故不接受)
  * @param {String} [opt.timeZone='Asia/Taipei'] - 解析檔內時間字串所用之時區(IANA 時區名)；決定資料口徑，給了而非非空字串、或執行環境之Intl不支援即拋'invalid opt.timeZone: must be a non-empty string'或'invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. ...'
- * @returns {Object} 回傳物件 { complete, reason }，complete為是否完整，reason為不完整原因：'empty'(無內容)、'invalidRow'(末列殘缺)、'count'(筆數不符)、'noMtime'(未給檔案修改時間)、'beforeClose'(擷取時刻未晚於名目收棒加寬限)，完整時為''
+ * @returns {Object} 回傳物件 { complete, reason }，complete為是否完整，reason為不完整原因：'empty'(無內容)、'invalidRow'(有空欄之列，或末列殘缺)、'count'(筆數不符)、'noMtime'(未給檔案修改時間)、'beforeClose'(擷取時刻未晚於名目收棒加寬限)，完整時為''
  * @example
  *
  * import checkDataComplete from './src/checkDataComplete.mjs'
@@ -88,6 +92,14 @@ let checkDataComplete = (c, opt = {}) => {
         }
     }
 
+    //check, 任一列有空欄(下載時不收此類列, 只見於舊版存下之欄數不足之列, 或檔案被外部改動)
+    if (reBlankCol.test(c)) {
+        return {
+            complete: false,
+            reason: 'invalidRow',
+        }
+    }
+
     //cols, 末列各欄, 以split切割保留空欄位置, 不用sep以免空欄被剔除造成欄位位移
     let cols = map(split(get(s, n - 1), ','), trim)
 
@@ -96,7 +108,7 @@ let checkDataComplete = (c, opt = {}) => {
     let timeEnd = get(cols, 6, '')
 
     //check, 末列殘缺, 例如寫檔中斷
-    if (size(cols) < 7 || !istime(timeStart) || !istime(timeEnd)) {
+    if (size(cols) < 11 || !istime(timeStart) || !istime(timeEnd)) {
         return {
             complete: false,
             reason: 'invalidRow',

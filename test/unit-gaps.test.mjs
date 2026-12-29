@@ -316,6 +316,13 @@ describe('unit-gaps', function() {
             ['lastValid 缺', (j) => {
                 delete j.ranges[0].lastValid
             }],
+            //原生Date會自行解讀或進位者: '1'為2001年、02-30為03-02
+            ...['firstValid', 'lastValid'].flatMap((k) => ['1', '2026-02-30T00:00:00.000Z', 'Dec 24 2026', '2026-12-24', '2026-12-24T00:00:00.000', '2026-12-24T24:00:00.000Z'].map((v) => [`${k} ${v}`, (j) => {
+                j.ranges[0][k] = v
+            }])),
+            ...['1', '2026-02-30T00:00:00.000Z'].map((v) => [`markedAt ${v}`, (j) => {
+                j.ranges[1].markedAt = v
+            }]),
             ['validCount 0', (j) => {
                 j.ranges[0].validCount = 0
             }],

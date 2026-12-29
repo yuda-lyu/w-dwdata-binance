@@ -685,7 +685,7 @@ describe('api-funding', function() {
         reqs = []
         r = await saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'f9c2'), dayStart: '2021-01-01' })
         assert.deepStrictEqual([reqs.length, r.added, r.complete, r.timeLast, r.segments], [0, 0, true, undefined, []])
-        assert.strictEqual(fs.existsSync(path.join(fdRoot, 'f9c2')), false)
+        assert.deepStrictEqual(fs.readdirSync(fdOf(path.join(fdRoot, 'f9c2'))), [])
     })
 
     it('F9d 併入時既有各列原樣保留(含他種但合格之寫法: CRLF、欄間無空白), 只附加新筆', async function() {
@@ -897,14 +897,30 @@ describe('api-funding', function() {
         assert.deepStrictEqual(logs.filter((v) => v.startsWith('can not remove file')), ['can not remove file BTC/funding/fundingRate/20200501000000.csv (Error EISDIR)'])
     })
 
-    it('F13 無資料(上市前): 不建資料夾、不寫檔, added 0 且 complete 為 true', async function() {
-        //W19: 無新筆不寫
+    it('F13 無資料(上市前): 只建資料夾、不寫檔, added 0 且 complete 為 true', async function() {
+        //W19: 無新筆不寫; W36: 資料夾於送出請求前即建立
         setNow(T0 - 24 * H)
         let fdData = path.join(fdRoot, 'f13')
         let r = await saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData, dayStart: '2019-12-01' })
         assert.deepStrictEqual(r, { fd: fdOf(fdData), timeFrom: '2019-12-01T00:00:00', timeLast: undefined, added: 0, segments: [], complete: true })
-        assert.strictEqual(fs.existsSync(fdData), false)
+        assert.deepStrictEqual(fs.readdirSync(fdOf(fdData)), [])
         assert.strictEqual(reqs.length, 1)
+    })
+
+    it('F18 資料夾建不起來(fdData指向一般檔案、上層為檔案): 於任何請求之前以固定訊息 reject(不帶路徑, 錯誤碼於 code), 該檔不變', async function() {
+        //W36: 比照 saveData; 修前送出全部請求後才以 saveError 列於 failed
+        setNow(ft(5) + H)
+        let fp = path.join(fdRoot, 'f18.txt')
+        fs.writeFileSync(fp, 'x', 'utf8')
+        for (let fdData of [fp, path.join(fp, 'sub')]) {
+            reqs = []
+            await assert.rejects(saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData }), (err) => {
+                assert.deepStrictEqual([err.message, typeof err.code], ['failed to create the data folder', 'string'])
+                return true
+            })
+            assert.strictEqual(reqs.length, 0)
+        }
+        assert.strictEqual(fs.readFileSync(fp, 'utf8'), 'x')
     })
 
     it('F13b saveFunding 與 syncFunding 之引數: 一般參數、opt、dayStart、timeZone、fdData無效即拒(saveFunding reject、syncFunding同步throw), 不連網、不建夾、未啟動計時器', async function() {
@@ -988,13 +1004,22 @@ describe('api-funding', function() {
     it('F13c 儲存之資料夾: fdData未給(或null)時為./data; 執行參數無效改用預設而照常執行', async function() {
         //W22: 未給取預設; K3
         setNow(ft(5) + H)
-        //交易所無此交易對之資料, 不寫任何檔, 只看回傳之資料夾
-        let def = path.resolve('./data', 'BTCnone', 'funding', FUNDING_FOLDER)
-        let r = await saveFunding('BTCnone', 'funding', ep(), 'WRONGUSDT', { fdData: null })
-        assert.strictEqual(r.fd, def)
-        r = await saveFunding('BTCnone', 'funding', ep(), 'WRONGUSDT')
-        assert.strictEqual(r.fd, def)
-        assert.strictEqual(fs.existsSync(path.resolve('./data', 'BTCnone')), false, '無資料不建夾')
+        //交易所無此交易對之資料, 不寫任何檔, 只看所建與回傳之資料夾; 工作目錄暫改為夾具內
+        let here = path.join(fdRoot, 'f13c-cwd')
+        fs.mkdirSync(here, { recursive: true })
+        let cwd0 = process.cwd()
+        let r = null
+        process.chdir(here)
+        try {
+            for (let opt of [{ fdData: null }, undefined]) {
+                r = await saveFunding('BTCnone', 'funding', ep(), 'WRONGUSDT', opt)
+                assert.strictEqual(r.fd, path.join(here, 'data', 'BTCnone', 'funding', FUNDING_FOLDER))
+                assert.deepStrictEqual(fs.readdirSync(r.fd), [])
+            }
+        }
+        finally {
+            process.chdir(cwd0)
+        }
         reqs = []
         r = await saveFunding('BTC', 'funding', ep(), 'TESTUSDT', { fdData: path.join(fdRoot, 'f13c'), limit: 'x', retryTimes: {}, timeRequestGap: -1, useShowLog: 'yes' })
         assert.deepStrictEqual([r.complete, r.added], [true, upTo(ft(5) + H).length])

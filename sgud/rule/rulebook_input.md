@@ -6,12 +6,12 @@
 
 - 呼叫端所給而組進讀寫路徑之值,於入口判定,無效即拒(async者reject、sync者throw),先於任何連網、建夾、寫檔、啟動計時器;訊息`invalid <名稱>: must <規則>`,不帶傳入之值.K線與資金費率之各入口共用同一判定,新增之入口或組成路徑之參數一律經此,不另寫判定.
 - 判定與訊息只在wsemi`chkPath`(1.9.91起;`checkPathRoot`、`checkPathName`只把其回傳之說明字串轉為拋錯,不另寫判定).
-- 路徑之一段(`checkPathName`,`chkPath(v, name, { segment: true })`):`name`、`type`(`saveData`、`syncData`、`saveFunding`、`syncFunding`、`readFunding`、`readGaps`)、`folder`(`readGaps`).依序:非空字串→不含NUL→`isFileName(v, { platform: 'win32', win32Strict: true })`(平台固定,各執行環境同一結果),即拒`/`、反斜線、`.`、`..`、控制字元、`<>:"|?*`(冒號含磁碟機代號,`'D:'`會使路徑離開根資料夾)、尾端點或空白、Windows保留裝置名(不分大小寫、含加副檔名者);不合格之訊息`invalid <名稱>: must be a single file or folder name (...)`.含`..`段者必含分隔字元,故由分隔字元之判定涵蓋;`a..b`、`..a`合格.
-- 根資料夾(`checkPathRoot`,`chkPath(v, name, { nonBlank: true })`:非空字串、不全為空白(`'   '`會建出以空白命名之資料夾,第一輪BN10)且不含NUL;可含分隔字元與`..`):`readFunding`、`readGaps`之`fdData`(必要參數),K線與資金費率之`opt.fdData`(`readFdData(rd)`,單一函數:`saveData`、`syncData`、`saveFunding`、`syncFunding`).處置(輸入檢測規格§11〈寫入或刪除目標之路徑opt比照〉):以wsemi之`rd.strictPath('fdData', './data', { nonBlank: true })`取值與判定(只讀自有屬性、只讀一次;判定與訊息同`checkPathRoot`,皆為`chkPath`),`undefined`與`null`視為未給而用`./data`;讀取拋錯拒`must be a non-empty string`;給了而無效(非字串或空字串、全為空白、含NUL)即拒,不改用預設.
+- 路徑之一段(`checkPathName`,`chkPath(v, name, { segment: true, nonBlank: true })`;`nonBlank`拒全形空白、不換行空白等看不見之名稱):`name`、`type`(`saveData`、`syncData`、`saveFunding`、`syncFunding`、`readFunding`、`readGaps`)、`folder`(`readGaps`).依序:非空字串→不含NUL→`isFileName(v, { platform: 'win32', win32Strict: true })`(平台固定,各執行環境同一結果),即拒`/`、反斜線、`.`、`..`、控制字元、`<>:"|?*`(冒號含磁碟機代號,`'D:'`會使路徑離開根資料夾)、尾端點或空白、Windows保留裝置名(不分大小寫、含加副檔名者);不合格之訊息`invalid <名稱>: must be a single file or folder name (...)`.含`..`段者必含分隔字元,故由分隔字元之判定涵蓋;`a..b`、`..a`合格.
+- 根資料夾(`checkPathRoot`,`chkPath(v, name, { nonBlank: true, winName: true })`:非空字串、任一段不全為空白(`'   '`會建出以空白命名之資料夾,第一輪BN10)且不含NUL;於Windows另不含不帶副檔名之保留裝置名或以點、空白結尾之段(建夾函數本會拒收,於入口先拒使其先於連網);可含分隔字元與`..`):`readFunding`、`readGaps`之`fdData`(必要參數),K線與資金費率之`opt.fdData`(`readFdData(rd)`,單一函數:`saveData`、`syncData`、`saveFunding`、`syncFunding`).處置(輸入檢測規格§11〈寫入或刪除目標之路徑opt比照〉):以wsemi之`rd.strictPath('fdData', './data', ROOT)`(`ROOT`即上列之設定)取值與判定(只讀自有屬性、只讀一次;判定與訊息同`checkPathRoot`,皆為`chkPath`),`undefined`與`null`視為未給而用`./data`;讀取拋錯拒`must be a non-empty string`;給了而無效(非字串或空字串、全為空白、含NUL)即拒,不改用預設.
 - 檢查之值即使用之值:`saveData`只讀`opt.fdData`一次,傳給`saveNative`與`aggregateData`之路徑.
 - 不屬本規則:`symbol`、`endpoint`(只進請求)、`interval`(週期表白名單)、`dayStart`(進資料夾名前經`isDayStart`,只收`YYYY-MM-DD`)、分段與月檔之tag(由時刻或檔名之正則得出).
 - 盤點:`Grep "checkPathName\(|checkPathRoot\(|readFdData\(" src`:定義於`checkPaths.mjs`;呼叫於`saveData.mjs`(name、type、opt.fdData)、`syncData.mjs`(同)、`gaps.mjs`之`readGaps`(四參數)、`saveFunding.mjs`(`saveFunding`之name、type、opt.fdData;`readFunding`之三參數)、`syncFunding.mjs`(name、type、opt.fdData).`Grep "path\.(resolve|join)\(" src`:各組成處之參數皆來自上列已檢之值或程式常數.`Grep "chkPath\(|isFileName" src`只在`checkPaths.mjs`(`chkPath`).
-- 測試:`unit-checkPaths` P1~P5(類別全集、窮舉短字串之落點不離根、各平台同一判定、`opt.fdData`之未給與無效、只讀自有屬性一次、opt非一般物件經`rd.strict`即拒)、P5b(訊息與`chkPath`逐字相同);`api-entrances` N1~N4、N2b(入口×參數×各類值、零副作用、`undefined`與`null`寫到`<工作目錄>/data`、合格值落點、只讀一次);`unit-gaps` U7;`unit-funding` U7b;`api-funding` F13b.
+- 測試:`unit-checkPaths` P1~P5(類別全集、窮舉短字串之落點不離根、各平台同一判定、`opt.fdData`之未給與無效、只讀自有屬性一次、opt非一般物件經`rd.strict`即拒)、P5b(訊息與`chkPath`逐字相同)、P7(根資料夾之Windows名稱);`api-entrances` N1~N4、N2b~N2d(入口×參數×各類值、零副作用、`undefined`與`null`寫到`<工作目錄>/data`、合格值落點、只讀一次);`unit-gaps` U7;`unit-funding` U7b;`api-funding` F13b.
 
 ### W24 請求以Node內建fetch送出(`src/requestKlines.mjs`之`requestOnce`)
 
@@ -51,16 +51,19 @@
 ### W36 資料夾之建立與列舉(`src/folders.mjs`、`src/monthStore.mjs`;2026-12-22)
 
 - 資料夾可為目錄連結(符號連結、junction),一律跟進連結.不另判定資料夾是否存在(判定為否與讀不到狀態分不開,W43):列舉者直接列舉並分辨錯誤碼(`listMonthTags`);建立一律`ensureFolder(fd)`:已是資料夾(含指向資料夾之連結)者不動,不存在才`chkFsResult(fsCreateFolder(fd, { followLink: true }), 'failed to create the data folder')`,建不起來(上層為檔案、懸空連結、無權限)即以固定訊息拒絕(不帶路徑,系統錯誤碼設於`err.code`;wsemi 1.9.128起,該路徑為一般檔案或懸空連結者亦有代碼`ENOTDIR`,狀態讀不到(`lstat`遭拒)者亦拒絕而不再照常往下),**先於任何連網與寫檔**.`opt.fdData`指向一般檔案者同(建夾即失敗).
-- 站點:`saveData.mjs`(`saveData`之合併路徑、`saveNative`)、`aggregateData.mjs`(合併之輸出夾)、`monthStore.mjs`(`mergeMonth`);`Grep "fsCreateFolder\(" src`只在`folders.mjs`(1處);`Grep "fsIsFolder" src`為0.同檔之`nameOf(fd, fn)`為訊息內檔案之名稱(末三段資料夾加檔名,不含根資料夾),見W42.
-- 測試:`unit-folders` FD2、FD3(真junction、懸空連結、上層為檔案);`unit-monthStore` MS9、MS10、MS13(列舉:實體資料夾、junction、檔案、不存在、懸空連結);`api-saveDataWrite` SW1、SW2.
+- 會下載而寫檔之入口皆於掃描與請求之前建夾,沒有任何資料時亦留下空資料夾;不得等有資料要寫才建(建不起來者每次皆白下載).
+- 站點(`Grep "ensureFolder\(" src`,6處):`saveData.mjs`(`saveData`之合併路徑、`saveNative`)、`saveFunding.mjs`、`saveMetrics.mjs`、`aggregateData.mjs`(合併之輸出夾)、`monthStore.mjs`(`mergeMonth`;入口已建,此處供執行中資料夾被移除者重建);`Grep "fsCreateFolder\(" src`只在`folders.mjs`(1處);`Grep "fsIsFolder" src`為0.同檔之`nameOf(fd, fn)`為訊息內檔案之名稱(末三段資料夾加檔名,不含根資料夾),見W42.
+- 測試:`unit-folders` FD2、FD3(真junction、懸空連結、上層為檔案);`unit-monthStore` MS9、MS10、MS13(列舉:實體資料夾、junction、檔案、不存在、懸空連結);`api-saveDataWrite` SW1、SW2;`api-funding` F13、F18;`api-metrics` M15.
 
 ### W37 寫入之原子性與寫檔失敗(分段檔、合併檔、月檔、紀錄檔;2026-12-22)
 
-- 寫檔一律`chkFsResult(fsWriteTextAtomic(fp, text), '<固定訊息>')`(wsemi:同夾暫存檔`<目標>.<pid>-<時間36進位>-<隨機4>.tmp`以`wx`建立、寫入、`renameSync`;占用類錯誤EBUSY、EPERM、EACCES有界重試3次,等待為**同步阻塞**(50×n毫秒),本套件為排程批次工具,可接受;目標須不存在或一般檔,資料夾占位得`EISDIR`(wsemi 1.9.128起;原為字串錯誤、無代碼));刪除一律`chkFsResult(fsDeleteFileSafe(fp), '<固定訊息>')`(目標不存在視為成功).訊息固定、不帶路徑,系統錯誤碼設於`err.code`;暫存檔不被當成分段或月檔(分段只讀`.csv`、月檔以名稱正則).檔案內容、檔名與改前逐字相同;**寫完後**才`utimesSync`把修改時間設為請求時刻(套在最終檔上).
+- 寫檔一律`chkFsResult(fsWriteTextAtomic(fp, text), '<固定訊息>')`(wsemi:同夾暫存檔`<目標>.<pid>-<時間36進位>-<隨機4>.tmp`以`wx`建立、寫入、`renameSync`;占用類錯誤EBUSY、EPERM、EACCES有界重試3次,等待為**同步阻塞**(50×n毫秒),本套件為排程批次工具,可接受;目標須不存在或一般檔,資料夾占位得`EISDIR`(wsemi 1.9.128起;原為字串錯誤、無代碼));刪除一律`chkFsResult(fsDeleteFileSafe(fp), '<固定訊息>')`(目標不存在視為成功).訊息固定、不帶路徑,系統錯誤碼設於`err.code`;暫存檔不被當成分段或月檔(分段只讀`.csv`、月檔以名稱正則).檔案內容、檔名與改前逐字相同.
+- **以修改時間作判定者,修改時間須先設好才就位**:分段檔之修改時間為擷取時刻(決定末根是否已定稿),`saveData.mjs`之`saveSegment`先寫同夾暫存檔、`utimesSync`設為請求時刻,再`fsRenameFileSafe(…, { overwrite: true })`就位(改名保留修改時間);任一步失敗即清除暫存檔並拋,既有之檔不動.先就位再設者,設定失敗或其間行程結束時留下較晚之時刻,日後把未收棒之末根當成已定稿.
+- 刻意不套:合併檔(`aggregateData.mjs`)仍於就位後設為現在——其修改時間只用於與基底比較以決定是否重算,設定失敗時檔案本已帶寫入時刻(即現在),判定不變;月檔與紀錄檔不以修改時間判定.
 - 固定訊息:分段檔`failed to write the segment file`、設定修改時間`failed to set the modification time of the segment file`、合併檔`failed to write the aggregated segment file`與`failed to set the modification time of the aggregated segment file`、月檔`failed to write the month file`、刪月檔`failed to remove the month file`、紀錄檔`failed to write the gap record file`與`failed to delete the gap record file`.
 - **寫檔失敗不得被當成成功**(P2):`saveData`之分段檔寫入失敗(含設定修改時間失敗)時,印`can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)`(W42),記下**第一個**錯誤,其餘分段照常處理、缺根紀錄照常更新,全部處理完後以該錯誤reject;已寫成之分段保留,重跑補齊.更新紀錄時讀不到分段檔者同此作法(印`can not read file`,與寫檔失敗共用「第一個錯誤」;W43).合併檔寫入失敗以`aggregateData`拋出之錯誤使`saveData`reject.紀錄檔(`_gaps.json`)為快取性質,寫入失敗只印同格式之一行、不使呼叫reject.資金費率與metrics之月檔寫入失敗維持既有`saveError`/`complete: false`/`failed[kind: 'saveError']`模型(不reject).
-- 站點:`Grep "fsWriteTextAtomic\(|fsDeleteFileSafe\(" src`:`saveData.mjs`(分段檔1)、`aggregateData.mjs`(合併檔1)、`monthStore.mjs`(月檔寫入1、刪除1)、`gaps.mjs`(紀錄檔寫入1、刪除1);`Grep "writeFileSync|renameSync|unlinkSync|rmSync" src`為0(`utimesSync`另計,見上).
-- 測試:`api-saveDataWrite` SW3(占位資料夾,`EISDIR`)、SW4(EBUSY之`err.code`、原內容保留、無暫存殘留)、SW5(暫存名、改名、`utimes`套在最終檔)、SW8(合併檔寫入失敗與修改時間設不了)、SW9(分段檔修改時間設不了);`api-saveDataGaps` S27、S27b(首個錯誤);`api-saveData` I13;`unit-gaps` U9;`unit-monthStore` MS11、MS12.
+- 站點:`Grep "fsWriteTextAtomic\(|fsDeleteFileSafe\(|fsRenameFileSafe\(" src`:`saveData.mjs`(`saveSegment`:寫入1、改名1、清除暫存檔1)、`aggregateData.mjs`(合併檔1)、`monthStore.mjs`(月檔寫入1、刪除1)、`gaps.mjs`(紀錄檔寫入1、刪除1);`Grep "writeFileSync|renameSync|unlinkSync|rmSync" src`為0(`utimesSync`另計,見上).
+- 測試:`api-saveDataWrite` SW3(占位資料夾,`EISDIR`)、SW4(EBUSY之`err.code`、原內容保留、無暫存殘留)、SW5(暫存名、`utimes`套在暫存檔、就位當下之修改時間)、SW8(合併檔寫入失敗與修改時間設不了)、SW9(分段檔修改時間設不了者不就位);`api-saveDataGaps` S27、S27b(首個錯誤);`api-saveData` I13;`unit-gaps` U9;`unit-monthStore` MS11、MS12.
 
 ### W39 主入口之名稱(2026-12-22,R1)
 
@@ -81,7 +84,7 @@
 | `interval`(`syncData`之opt) | 週期 | 否 | 否 | 是 | 拒 | 非字串改`'1m'` |
 | `fdData`(K線、資金費率、metrics) | 寫入目標 | 否 | 否 | 是 | 拒(含全空白) | 全空白通過 |
 | `name`、`type`、`symbol`、`endpoint`(必要引數) | 路徑與請求 | 否 | 否 | 是 | 拒 | 已拒 |
-| `timeStart`、`timeEnd`(`downloadData`) | 資料範圍 | 否 | 否 | 是 | 拒(不存在之日期) | 進位為別一天 |
+| `timeStart`、`timeEnd`(`downloadData`) | 資料範圍 | 否 | 否 | 是 | 拒(不存在之日期時刻、ISO形式以外之寫法;W38) | 進位為別一天;寬鬆寫法照收 |
 | `noDataTimes`、`timeNoData` | 何時永久標註缺根(之後不再抓) | 是(保留量) | 否 | 是 | 拒 | 已拒 |
 | `dataNum`、`dataSec`(`checkDataComplete`) | 完整性之判定基準 | 否 | 否 | 是 | 拒 | 已拒(訊息改) |
 | `useDryRun`(`saveData`) | 是否寫檔 | 否 | 否 | 是 | 拒(非布林) | 非布林視為false,真的下載並寫檔 |
@@ -95,16 +98,16 @@
 | `mtimeMs`(`checkDataComplete`) | 檔案修改時間 | 否 | 否 | 否 | 無效即`'noMtime'`(判不完整而重抓,安全側) | 同 |
 | `limit`、`timeRequestGap`(資金費率、metrics) | 每頁筆數、請求間隔 | 否 | 否 | 否 | 預設 | 同 |
 
-- 測試(資料驅動,逐鍵×〔未給、`null`、合法、數字字串、`0`、負數、小數、`Infinity`、`NaN`、`'0x10'`、非數字、超出上限〕):`unit-optionMatrix` OM1(一般整數鍵9組)、OM2(嚴格整數鍵4組,訊息逐字且不帶值)、OM3(`useResetGaps`)、OM4~OM6(`checkDataComplete`之`mtimeMs`、`timeGrace`、`timeZone`)、OM7(嚴格鍵×`saveData`與`syncData`:先於連網與建夾)、OM8(`saveData`之`timeGrace`經乾跑之待抓清單)、OM9(`timeBudget`經本機假交易所之請求數)、OM10(`syncData`建立不啟動計時器);`unit-optionNotice` ON1~ON7(`opt.debug === true`時一般鍵無效值之提示文字逐字,含`dataNum`、`dataSec`下限1之邊界;每鍵取「僅規格範圍判定下才被拒」之值,因同一tag與鍵每行程只警告一次);`api-saveDataGuards` G1~G6(嚴格鍵之訊息逐字,涵蓋`saveData`、`syncData`、`getIntervalPlan`、`checkDataComplete`)、`api-downloadDataOpts` DD1~DD5(`downloadData`之`timeZone`嚴格與時區名判定、`useConvertToCsv`與`useShowLog`之警告與生效、回應列之開盤與收盤時間戳判定)、`api-saveDataHang` HG1(子行程乾跑,使分段迴圈之同步懸置以逾時現形)、`unit-intervalsHost` IH1~IH2(主機預設語系不影響偏移判讀;非整分偏移之時區拒絕)、`unit-isExistTime` IE1~IE4(`isExistTime`對dayjs解析之對拍與界線)、`unit-aggregateFolder` AF1~AF5(合併資料夾建立、檔案占用、連結、輸出內容與`utimesSync`引數)、`api-syncDataOrder` SO1~SO2(`syncData`建立時時區先於週期鍵之判定次序;dayStart須傳入週期計畫);既有之逐鍵案:`api-requestKlines` K11、`unit-gaps` U6、`unit-checkPaths` P6、`unit-funding` U8b.
+- 測試(資料驅動,逐鍵×〔未給、`null`、合法、數字字串、`0`、負數、小數、`Infinity`、`NaN`、`'0x10'`、非數字、超出上限〕):`unit-optionMatrix` OM1(一般整數鍵9組)、OM2(嚴格整數鍵4組,訊息逐字且不帶值)、OM3(`useResetGaps`)、OM4~OM6(`checkDataComplete`之`mtimeMs`、`timeGrace`、`timeZone`)、OM7(嚴格鍵×`saveData`與`syncData`:先於連網與建夾)、OM8(`saveData`之`timeGrace`經乾跑之待抓清單)、OM9(`timeBudget`經本機假交易所之請求數)、OM10(`syncData`建立不啟動計時器);`unit-optionNotice` ON1~ON7(`opt.debug === true`時一般鍵無效值之提示文字逐字,含`dataNum`、`dataSec`下限1之邊界;每鍵取「僅規格範圍判定下才被拒」之值,因同一tag與鍵每行程只警告一次);`api-saveDataGuards` G1~G6(嚴格鍵之訊息逐字,涵蓋`saveData`、`syncData`、`getIntervalPlan`、`checkDataComplete`)、`api-downloadDataOpts` DD1~DD5(`downloadData`之`timeZone`嚴格與時區名判定、`useConvertToCsv`與`useShowLog`之警告與生效、回應列之時間戳不合格者重試)、`api-saveDataHang` HG1(子行程乾跑,使分段迴圈之同步懸置以逾時現形)、`unit-intervalsHost` IH1~IH2(主機預設語系不影響偏移判讀;非整分偏移之時區拒絕)、`unit-timeText` TX1~TX5與`api-downloadDataTime` DT-A~DT-E(時間輸入之寫法、時差、存在與界線)、`unit-aggregateFolder` AF1~AF5(合併資料夾建立、檔案占用、連結、輸出內容與`utimesSync`引數)、`api-syncDataOrder` SO1~SO2(`syncData`建立時時區先於週期鍵之判定次序;dayStart須傳入週期計畫);既有之逐鍵案:`api-requestKlines` K11、`unit-gaps` U6、`unit-checkPaths` P6、`unit-funding` U8b.
 - 新增選項時:先填本表(三句),再選`rd`或`rd.strict`系列,並於`unit-optionMatrix`加一列;`Grep "isp0int\|readIntOpt\|cint(" src`為0.
 
 ### W42 錯誤之印出
 
 - 印出捕捉到之錯誤一律為固定前綴加wsemi`getDiagBriefErr(err, { format: 'text', nested: ['cause'] })`(`(<錯誤類別> <代碼>)`,無代碼者只有類別),不印錯誤物件、`err.message`、堆疊、本機路徑(系統錯誤之訊息含絕對路徑,Node印出錯誤物件時另列`path`).分段檔、缺根紀錄檔、月檔以`<name>/<type>/<資料夾名>/<檔名>`表示(`folders.mjs`之`nameOf(fd, fn)`單一實作:取資料夾路徑之末三段),不含根資料夾.
-- 站點:`Grep "getDiagBriefErr\(" src`——`syncData.mjs`、`syncFunding.mjs`、`syncMetrics.mjs`(`can not sync ... for symbol[...]`)、`downloadData.mjs`(`can not get k-data for symbol[...]`)各1,`saveData.mjs`2(缺根紀錄檔之`can not save file`;分段檔之`can not save file`與`can not read file`共用`keepErr`)、`monthStore.mjs`2(`can not save file`、`can not remove file`).
-- 盤點:`Grep "err\.message|err\.stack|, err\)" src`為0;`Grep "console\.log\(.*\berr\b" src`之各列(上列8處)皆含`getDiagBriefErr(`.請求失敗之`status[...] code[...]`訊息(W13、W17、W28)只印分類、狀態碼與代碼,不經捕捉之錯誤物件,不屬本條.
+- 站點:`Grep "getDiagBriefErr\(" src`——`syncData.mjs`、`syncFunding.mjs`、`syncMetrics.mjs`(`can not sync ... for symbol[...]`)各1,`saveData.mjs`2(缺根紀錄檔之`can not save file`;分段檔之`can not save file`與`can not read file`共用`keepErr`)、`monthStore.mjs`2(`can not save file`、`can not remove file`).
+- 盤點:`Grep "err\.message|err\.stack|, err\)" src`為0;`Grep "console\.log\(.*\berr\b" src`之各列(上列7處)皆含`getDiagBriefErr(`.請求失敗之`status[...] code[...]`訊息(W13、W17、W28)只印分類、狀態碼與代碼,不經捕捉之錯誤物件,不屬本條.
 - 刻意不套:`opt.useShowLog`為`true`時之`not complete`訊息印分段檔之完整路徑(使用端要求之log,非錯誤).
-- 測試(整行逐字):`api-syncErrorLog` SE1、SE2(訊息內植入之路徑與記號不得出現);`api-downloadDataOpts` DD5;`api-saveDataWrite` SW3、SW4(分段檔;SW4含代碼);`api-saveDataGaps` S24、S26(紀錄檔)、S27、S27b(`can not read file`);`unit-monthStore` MS4、MS11、MS12、MS16、MS17(含代碼);`api-funding` F12;`api-metrics` M9.
+- 測試(整行逐字):`api-syncErrorLog` SE1、SE2(訊息內植入之路徑與記號不得出現);`api-saveDataWrite` SW3、SW4(分段檔;SW4含代碼);`api-saveDataGaps` S24、S26(紀錄檔)、S27、S27b(`can not read file`);`unit-monthStore` MS4、MS11、MS12、MS16、MS17(含代碼);`api-funding` F12;`api-metrics` M9.
 
 ### W43 讀不到與不存在分開(`src/fileState.mjs`;2026-12-25)
 
