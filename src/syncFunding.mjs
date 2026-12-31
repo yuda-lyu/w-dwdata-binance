@@ -19,7 +19,7 @@ import { ms2time } from './timeZone.mjs'
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拋錯(未啟動計時器)，見downloadFunding
  * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)，透傳給saveFunding；給了而無效即拋
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時區，透傳給saveFunding；給了而無效即拋
- * @param {String} [opt.fdData='./data'] - 資料儲存的根資料夾；給了而無效即拋
+ * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)；決定寫入目標，undefined與null視為未給(用預設)
  * @param {Integer} [opt.timeSyncInterval=60000] - 同步間隔(毫秒，正整數，上限2147483647)，預設1分鐘
  * @param {Integer} [opt.limit=1000] - 每頁筆數，透傳給saveFunding
  * @param {Integer} [opt.timeRequestGap=3500] - 相鄰兩次請求至少相隔之毫秒數，透傳給saveFunding

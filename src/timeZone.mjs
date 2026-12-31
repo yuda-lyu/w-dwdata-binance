@@ -77,16 +77,13 @@ let parseTimeInput = (v) => {
 let isTimeInput = (v) => parseTimeInput(v) !== null
 
 
-//timeInput2ms, 時間輸入轉為毫秒: 帶時差者依其時差(與timeZone無關), 不帶者依timeZone(日期為其00:00; 不存在與出現兩次之時刻同time2ms); 無效者、帶時差而換算後超出9999-12-31T23:59:59.999Z者為NaN
+//timeInput2ms, 時間輸入轉為毫秒: 帶時差者依其時差(與timeZone無關), 不帶者依timeZone(日期為其00:00; 不存在與出現兩次之時刻同time2ms); 無效者、換算後晚於9999-12-31T23:59:59.999Z者(帶不帶時差相同)為NaN
 let timeInput2ms = (v, timeZone) => {
     let r = parseTimeInput(v)
     if (r === null) {
         return NaN
     }
-    if (!r.hasOffset) {
-        return time2ms(r.t, timeZone)
-    }
-    let ms = timeTZ2ms(r.t)
+    let ms = r.hasOffset ? timeTZ2ms(r.t) : time2ms(r.t, timeZone)
     return ms <= MS_MAX ? ms : NaN
 }
 

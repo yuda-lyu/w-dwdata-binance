@@ -2,6 +2,7 @@ import assert from 'assert/strict'
 import http from 'http'
 import timers from '../src/timers.mjs'
 import downloadData from '../src/downloadData.mjs'
+import WDwdataBinance from '../src/WDwdataBinance.mjs'
 
 
 //規格: sgud/rule/rulebook_time.md W35(時間下限)、W38(timeStart、timeEnd之寫法與換算); README〈Intervals and day boundary〉
@@ -92,6 +93,24 @@ describe('api-downloadDataTime', function() {
             }
         }
         assert.equal(reqs.length, 0)
+    })
+
+    it('DT-F 上限以換算後之時刻計, 帶不帶時差相同: UTC以西之時區之9999-12-31T23:59:59不送請求; 恰為上限者照送', async function() {
+        //W38: 用到換算之入口為downloadData之timeStart與timeEnd(直接匯入與WDwdataBinance()之掛出者)
+        let last = 253402300799999 //9999-12-31T23:59:59.999Z
+        let fns = [downloadData, WDwdataBinance().downloadData]
+        for (let timeZone of ['Etc/GMT+5', 'America/New_York']) {
+            assert.deepEqual(await sent('9999-12-31', '9999-12-31T18:59:59.999', { timeZone }), [Date.UTC(9999, 11, 31, 5), last], timeZone)
+            reqs = []
+            for (let v of ['9999-12-31T19:00', '9999-12-31T23:59:59', '9999-12-31 19:00:00.000']) {
+                for (let fn of fns) {
+                    let opt = { retryTimes: 0, timeZone }
+                    await assert.rejects(fn(ep(), 'TESTUSDT', v, '2024-01-01', '4h', opt), (err) => err.message === MSG('timeStart'), `timeStart ${v} ${timeZone}`)
+                    await assert.rejects(fn(ep(), 'TESTUSDT', '2024-01-01', v, '4h', opt), (err) => err.message === MSG('timeEnd'), `timeEnd ${v} ${timeZone}`)
+                }
+            }
+            assert.equal(reqs.length, 0, timeZone)
+        }
     })
 
     it('DT-E 時間之上下限: 預設時區下1970-01-01T00:00:00Z不早於下限; 帶時差者以換算後之時刻計', async function() {

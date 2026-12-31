@@ -57,6 +57,7 @@
 | 時刻與牆鐘字串之互轉 | `Grep "from 'dayjs" src`、`Grep "ot\.tz\(" src`、`Grep "datems2strTZ\|time2msTZ" src` | 第一項只有`opts.mjs`;第二項只在`opts.mjs`(`isDayStart`);第三項只在`timeZone.mjs`(W41) |
 | 時間輸入之判定與換算 | `Grep "isTimeInput\(\|timeInput2ms\(" src` | 定義於`timeZone.mjs`,呼叫只在`downloadData.mjs`(各2;W38) |
 | 十進位運算 | `Grep "decimal\.js" src` 與 `Grep "BigInt" src` | 前者只在`aggregateData.mjs`(W5);後者為0 |
+| K線數值之判定 | `Grep "isKlineNum\(\|every\(isKlineNum\)" src` 與 `Grep "isenum\(" src` | 前者定義於`klineNum.mjs`,使用於`requestKlines.mjs`之`isKlineRow`(2)與`aggregateData.mjs`(1;W5、W14);後者於K線之路徑只剩`klineNum.mjs`與`isKlineRow`之第7~10欄 |
 | `Retry-After`之判讀 | `Grep "retry-after\|parseRetryAfter" src` | `retryAfter.mjs`(定義)、`requestKlines.mjs`之`classifyResult`(W13) |
 | 錯誤之印出 | `Grep "getDiagBriefErr\(" src` 與 `Grep "err\.message\|err\.stack\|, err\)" src` | 前者見W42之站點;後者為0 |
 | 檔案名稱之印出 | `Grep "nameOf\(" src` | 定義於`folders.mjs`(`let nameOf = (`,不命中);呼叫:`saveData.mjs`2、`monthStore.mjs`2(W42) |
@@ -72,6 +73,7 @@
 
 ## 破壞性變更紀錄
 
+- 無效回應之彙整行、時間上限與數值之寫法(晚於1.0.112;W5、W14、W38):見README〈Breaking changes〉之「無效回應之彙整行、時間上限與數值之寫法」.起訖換算後不晚於9999年、回應合格、數值不為科學記號且前後不帶空白者之請求、檔案、console、回傳不變.
 - 時間字串、回應列、寫檔與路徑之檢查收嚴(晚於1.0.111;W4、W11、W13、W14、W15、W19、W23、W29、W36、W37、W38、W41):見README〈Breaking changes〉之「時間字串、回應列、寫檔與路徑之檢查收嚴」.起訖以ISO形式且不帶時差給定、回應各列合格、檔案皆能寫入者之請求、檔案、console、回傳不變(`parity.mjs`、`parityFunding.mjs`對拍0處差異).`opts.mjs`不再匯出`isExistTime`,`timeZone.mjs`多匯出`isTimeInput`、`timeInput2ms`(皆內部).合併之加總與比較改用`decimal.js`(W5),結果逐字不變.
 - 檔案或資料夾種類不合者帶錯誤碼(晚於1.0.109;W36、W37、W42):見README〈Breaking changes〉之「檔案或資料夾種類不合者帶錯誤碼」.皆能正常讀寫者之請求、檔案、console、回傳不變.`src`未改,由wsemi 1.9.128之檔案函數帶入;期望值已依該版改寫,較舊之wsemi下`unit-monthStore` MS4(兩側)、`api-saveDataWrite` SW3、`api-funding` F12、`api-metrics` M9、`api-saveDataGaps` S24與S27b為紅.
 - 讀不到狀態時改為失敗(晚於1.0.108;W43、W15、W16、W19、W20、W29、W30、W36):見README〈Breaking changes〉之「讀不到狀態時改為失敗」.既有檔案與資料夾皆可讀取者之請求、檔案、console、回傳不變.`readGaps`、`openGapStore`、`parseGapFile`、`parseMonthFile`、`listMonthTags`由回空值改為拋錯;`folders.mjs`不再匯出`isFolder`(內部).需wsemi 1.9.127以上(`package.json`隨之).

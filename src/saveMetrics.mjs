@@ -81,7 +81,7 @@ let parseMetricsFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadData
  * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)；已有合格之月檔者自其末列續抓。決定資料口徑，給了而無效即拒絕
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與月檔之分月所用之時區；決定資料口徑，給了而無效即拒絕
- * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，給了而無效(規則同saveData)即拒絕；指向一般檔案或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)
+ * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)；決定寫入目標，undefined與null視為未給(用預設)；指向一般檔案或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)
  * @param {Integer} [opt.timeRequestGap=100] - 相鄰兩次請求至少相隔之毫秒數(見downloadMetrics)
  * @param {Integer} [opt.retryTimes=3] - 請求失敗後之重試次數
  * @param {Integer} [opt.timeRetry=1000] - 重試之間隔基數(毫秒)
@@ -170,7 +170,7 @@ let saveMetrics = async (name, type, endpoint, symbol, opt = {}) => {
  * 一次讀入全部月檔(2020-09起約66萬筆；不提供期間篩選，要部分期間者讀入後自行篩選)。
  *
  * @function readMetrics
- * @param {String} fdData - 儲存的根資料夾路徑(同saveMetrics之opt.fdData)；非空字串且不含NUL
+ * @param {String} fdData - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)，同saveMetrics之opt.fdData
  * @param {String} name - 資料名稱分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} type - 資料類型分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)

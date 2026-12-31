@@ -36,7 +36,7 @@ describe('unit-aggregateData', function() {
         }
     })
 
-    it('A1 合併規則: 負值之高低比較、小數位數不一之精確加總、欄位前後空白; 基底缺一根之目標根不輸出並列為 gap', function() {
+    it('A1 合併規則: 負值之高低比較、小數位數不一之精確加總、分隔不帶空白之列; 基底缺一根之目標根不輸出並列為 gap', function() {
         //規格: 高=最高、低=最低(十進位比較, 含負值); 加總為十進位精確加總, 小數位數取各根之最大者; 基底各根不齊者不輸出, 記入 missing
         let tz = 'Asia/Taipei'
         let today = ot.tz(Date.now(), tz).format('YYYY-MM-DD')
@@ -55,7 +55,7 @@ describe('unit-aggregateData', function() {
         //高: 0.5 > 0.25 > 0.125, 低: -0.5 < -0.25 < -0.125; 若比較時不對齊小數位數(以 5、25、125 之整數比), 極值會誤取 0.125 與 -0.125
         let rows = [
             row(0, '0.1', '0.5', '-0.5', '0.2', '1.5', '0', '1', '0.1', '10'),
-            row(1, '0.2', '0.25', '-0.25', '0.15', '2.25', '0', '2', '0.02', '0.5', '   '),
+            row(1, '0.2', '0.25', '-0.25', '0.15', '2.25', '0', '2', '0.02', '0.5', ''),
             row(2, '0.15', '0.125', '-0.125', '0.125', '3', '0', '3', '0.003', '0.25'),
             row(3, '5.1', '5.9', '5.0', '5.5', '11', '0', '4', '1', '1'),
             //第 4 根缺
@@ -183,6 +183,120 @@ describe('unit-aggregateData', function() {
             aggregateData({ fdBase, fdAgg, plan, timeZone: tz, dayStart, timeGrace: 60000 })
             let out = fs.readFileSync(`${fdAgg}/${ot.tz(t0, tz).format('YYYYMMDDHHmmss')}.csv`, 'utf8').split('\n')[0].split(', ')
             assert.deepStrictEqual([out[2], out[3]], [hi, lo], `第${i}案`)
+        }
+    })
+
+    it('A7 加總收科學記號: 不經浮點, 小數位數以寫成非指數寫法者計, 取各根之最大者; 以整數運算獨立重算之隨機案與手算案逐字相同', function() {
+        //規格W5: 同一數值判定(isKlineNum)收下之寫法皆精確加總
+        //oracle, 各值化為「整數乘以10^-位數」後以BigInt相加
+        let oracle = (ss) => {
+            let vs = ss.map((s) => {
+                let [m, e = '0'] = s.replace(/^[+-]/, '').toLowerCase().split('e')
+                let [a, b = ''] = m.split('.')
+                let p = b.length - Number(e) //位數, 負者代表尾端補0
+                let n = BigInt(`${a}${b}${'0'.repeat(Math.max(-p, 0))}`)
+                return { n: s[0] === '-' ? -n : n, p: Math.max(p, 0) }
+            })
+            let scale = Math.max(...vs.map((v) => v.p))
+            let v = vs.reduce((t, { n, p }) => t + n * 10n ** BigInt(scale - p), 0n)
+            let t = String(v < 0n ? -v : v).padStart(scale + 1, '0')
+            return `${v < 0n ? '-' : ''}${scale > 0 ? `${t.slice(0, -scale)}.${t.slice(-scale)}` : t}`
+        }
+        let seed = 20261231
+        let rnd = (n) => {
+            seed = (seed * 48271) % 2147483647
+            return seed % n
+        }
+        let digits = (n) => Array.from({ length: n }, () => rnd(10)).join('')
+        for (let i = 0; i < 3000; i++) {
+            let ss = Array.from({ length: 1 + rnd(24) }, () => {
+                let b = rnd(4) === 0 ? '' : `.${digits(1 + rnd(20))}`
+                let e = rnd(3) === 0 ? '' : `${rnd(2) === 0 ? 'e' : 'E'}${['', '+', '-'][rnd(3)]}${rnd(31)}`
+                return `${['-', '', '', '+'][rnd(4)]}${rnd(5) === 0 ? '0' : digits(1 + rnd(25))}${b}${e}`
+            })
+            assert.strictEqual(decSum(ss), oracle(ss), ss.join(' '))
+        }
+        for (let [ss, exp] of [
+            [['1e-7', '2E-7', '0E-8'], '0.00000030'],
+            [['0E-8'], '0.00000000'],
+            [['0E-8', '-0E-8'], '0.00000000'],
+            [['1.50e-3'], '0.00150'],
+            [['.5e-3'], '0.0005'],
+            [['1.5e3', '0.5'], '1500.5'],
+            [['1e+21', '1'], '1000000000000000000001'], //浮點之1e21加1仍為1e21
+            [['12345678901234567890.123456789e-3', '1e-12'], '12345678901234567.890123456790'],
+            [['1e-20', '1e20'], '100000000000000000000.00000000000000000001'],
+            [['1.', '.5', '+2'], '3.5'],
+        ]) {
+            assert.strictEqual(decSum(ss), exp, ss.join(' '))
+        }
+        //指數極小之0: 小數位數有上限(1000), 不因一個0產出巨大之字串
+        for (let s of ['0E-1000', '0E-1001', '0E-999999999', '0E-9999999999']) {
+            let r = decSum([s, '1'])
+            assert.deepStrictEqual([r.length, r.slice(0, 4), Number(r)], [1002, '1.00', 1], s)
+        }
+        assert.strictEqual(decSum(['0E-999', '1']).length, 1001)
+    })
+
+    //mergeOf, 以三根2hr合併一根6hr, cells為各根之九個數值欄, seps為各根之分隔字串; 回傳 { line(合併檔首列之各欄, 無檔為null), missing(首根之missing, 無則undefined) }
+    let mergeOf = (id, cells, { seps = [], eol = '\n' } = {}) => {
+        let tz = 'Asia/Taipei'
+        let today = ot.tz(Date.now(), tz).format('YYYY-MM-DD')
+        let dayStart = ot.tz(`${today}T00:00:00`, tz).add(-3, 'day').format('YYYY-MM-DD')
+        let plan = getIntervalPlan('6hr', { timeZone: tz, dayStart })
+        let t0 = ot.tz(`${dayStart}T00:00:00`, tz).valueOf()
+        let fmt = (ms) => ot.tz(ms, tz).format('YYYY-MM-DDTHH:mm:ss')
+        let tag = ot.tz(t0, tz).format('YYYYMMDDHHmmss')
+        let fdBase = path.resolve(fdRoot, id, 'price', '2hr')
+        let fdAgg = path.resolve(fdRoot, id, 'price', plan.key)
+        fs.mkdirSync(fdBase, { recursive: true })
+        let b = 2 * H
+        let rows = cells.map((c, i) => [fmt(t0 + i * b), ...c.slice(0, 5), fmt(t0 + (i + 1) * b - 1000), ...c.slice(5)].join(seps[i] === undefined ? ', ' : seps[i]))
+        fs.writeFileSync(`${fdBase}/${tag}.csv`, rows.join(eol), 'utf8')
+        let r = aggregateData({ fdBase, fdAgg, plan, timeZone: tz, dayStart, timeGrace: 60000 })
+        let fp = `${fdAgg}/${tag}.csv`
+        return {
+            line: fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8').split('\n')[0].split(', ') : null,
+            missing: r.missing.find((v) => v.time === fmt(t0)),
+        }
+    }
+    let nine = (v) => Array.from({ length: 9 }, () => v)
+
+    it('A8 基底之數值收科學記號與交易所實際出現之各種寫法: 高低為精確比較而輸出原字串, 量等為精確加總', function() {
+        //規格W5; 交易所實際出現之寫法: 帶8位小數、負值、整數字串(K線分段檔), 0E-8(公開資料檔, 見帳本W27)
+        let cases = [
+            //[三根之各九欄(開高低收量、額、筆數、主動買入量與額), 應得之九欄]
+            [[['1e-7', '2E-7', '0E-8', '3e-7', '1e-7', '4e2', '5', '1e-7', '0E-8'], ['5', '1.9e-7', '1e-9', '6', '2E-7', '1', '7', '0E-8', '0E-8'], ['7', '0.00000021', '-1e-9', '8e-8', '0E-8', '0.5', '9', '1e1', '0E-8']], ['1e-7', '0.00000021', '-1e-9', '8e-8', '0.00000030', '401.5', '21', '10.00000010', '0.00000000']],
+            [[['84531.72000000', '84600.00000000', '84500.10000000', '84550.00000000', '12.50000000', '1056646.50000000', '720', '6.25000000', '528323.25000000'], ['84550.00000000', '84600.00000001', '84500.09999999', '84560.00000000', '0.00000001', '0.00000000', '1', '0.00000000', '0.00000000'], ['84560.00000000', '84560.00000000', '84560.00000000', '84560.00000000', '0', '0', '0', '0', '0']], ['84531.72000000', '84600.00000001', '84500.09999999', '84560.00000000', '12.50000001', '1056646.50000000', '721', '6.25000000', '528323.25000000']],
+            [[['-0.00043777', '0.00042008', '-0.00098395', '-0.00053575', '0', '0', '720', '0', '0'], ['-0.00053575', '-0.00001', '-0.00098396', '-0.0002', '0', '0', '720', '0', '0'], ['-0.0002', '0.0001', '-0.0003', '0.00005', '0', '0', '720', '0', '0']], ['-0.00043777', '0.00042008', '-0.00098396', '0.00005', '0', '0', '2160', '0', '0']],
+            //只差浮點分辨不出之末位
+            [[nine('1.00000000000000000001e-3'), nine('1.00000000000000000002e-3'), nine('0.001')], ['1.00000000000000000001e-3', '1.00000000000000000002e-3', '0.001', '0.001', ...Array.from({ length: 5 }, () => '0.00300000000000000000003')]],
+        ]
+        for (let [i, [cells, exp]] of cases.entries()) {
+            let { line, missing } = mergeOf(`T8-${i}`, cells)
+            assert.deepStrictEqual([missing, line && line.filter((v, k) => k !== 0 && k !== 6)], [undefined, exp], `第${i}案`)
+        }
+    })
+
+    it('A9 基底之數值前後另帶空白者為invalidBase(同下載之判定); 分隔帶不帶一個空白、CRLF與檔尾換行照收', function() {
+        //規格W5: 分段檔以', '分隔, 只去分隔所帶之一個空白
+        for (let [i, v] of [' 1', '1 ', '\t1', '1\t', '\u30001', '1\u00a0'].entries()) {
+            for (let k = 0; k < 9; k++) {
+                let bad = nine('1')
+                bad[k] = v
+                let { line, missing } = mergeOf(`T9-${i}-${k}`, [nine('1'), bad, nine('1')])
+                assert.deepStrictEqual([line, missing && missing.reason], [null, 'invalidBase'], `第${k}個數值欄為${JSON.stringify(v)}`)
+            }
+        }
+        let exp = ['1', '1', '1', '1', '3', '3', '3', '3', '3']
+        for (let [id, o] of [['a', { seps: [',', ', ', ','] }], ['b', { eol: '\r\n' }], ['c', { eol: '\n\n' }]]) {
+            let { line, missing } = mergeOf(`T9-${id}`, [nine('1'), nine('1'), nine('1')], o)
+            assert.deepStrictEqual([missing, line.filter((v, k) => k !== 0 && k !== 6)], [undefined, exp], id)
+        }
+        //非數值之寫法照舊為invalidBase
+        for (let [i, v] of ['0x10', 'NaN', 'Infinity', 'a', '--1', '1e', '1e400'].entries()) {
+            let { line, missing } = mergeOf(`T9-x${i}`, [nine('1'), nine(v), nine('1')])
+            assert.deepStrictEqual([line, missing && missing.reason], [null, 'invalidBase'], v)
         }
     })
 

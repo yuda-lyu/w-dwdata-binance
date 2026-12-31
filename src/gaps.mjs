@@ -159,7 +159,7 @@ let parseTag = (tag, timeZone) => time2ms(`${tag.slice(0, 4)}-${tag.slice(4, 6)}
 
 
 /**
- * 讀並檢查某資料夾之紀錄檔(內部使用)。逐範圍檢查：檔頭(v為1、週期鍵、時區)；狀態；次數(正整數或非負整數且不超過上限)；時刻可解析(已標註者之markedAt亦然，暫無數據者為null)；tag為14位數字；自from起之n根皆於原生格線上且於該tag分段之請求起訖內(以算術判定，n過大即不合格而不逐根展開；有日光節約之時區之直接下載，分段起訖可比名目長度多1小時，故容許2小時餘裕)；to與from、n一致；全檔各範圍之根不重疊。檔案大小不得超過LIMIT_BYTES。
+ * 讀並檢查某資料夾之紀錄檔(內部使用)。逐範圍檢查：檔頭(v為1、週期鍵、時區)；狀態；次數(正整數或非負整數且不超過上限)；firstValid與lastValid為帶時差之完整時刻(本套件寫出者為'YYYY-MM-DDTHH:mm:ss.SSSZ'；已標註者之markedAt亦然，暫無數據者為null)；tag為14位數字；自from起之n根皆於原生格線上且於該tag分段之請求起訖內(以算術判定，n過大即不合格而不逐根展開；有日光節約之時區之直接下載，分段起訖可比名目長度多1小時，故容許2小時餘裕)；to與from、n一致；全檔各範圍之根不重疊。檔案大小不得超過LIMIT_BYTES。
  * 檔案超過LIMIT_BYTES、或大括號之數量遠多於合法範圍之可能數量(以空物件灌滿之巨檔)者，於JSON.parse前即不合格。
  * 任何一項不合格(含給了expect而週期鍵或時區不符)即整檔視為無紀錄(回傳null；不拋錯、不提早標註；下次更新時以正確內容覆蓋或刪除)。
  * 讀不到(狀態、大小、內容；權限、占用等)與不合格分開：拋固定訊息'failed to read the gap record file'(不帶路徑，系統錯誤碼設於err.code)，不回傳null(否則占用中之紀錄檔會被本次之紀錄覆寫或刪除，丟失累計)。
@@ -602,7 +602,7 @@ let readCsvOpens = (fp, timeZone) => {
  * 直接下載者folder為週期鍵(如'4hr')；合併者之基底為getIntervalPlan回傳之baseKey。紀錄檔不合格者整檔視為無紀錄；讀不到紀錄檔(權限、占用等)者拋固定訊息'failed to read the gap record file'(不帶路徑，系統錯誤碼設於err.code)，不當成無紀錄。
  *
  * @function readGaps
- * @param {String} fdData - 儲存的根資料夾路徑(同saveData之opt.fdData)；非空字串且不含NUL
+ * @param {String} fdData - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)，同saveData之opt.fdData
  * @param {String} name - 資料名稱分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} type - 資料類型分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} folder - 資料夾名(週期鍵或baseKey)；儲存路徑之一段(單一資料夾名，規則同saveData)

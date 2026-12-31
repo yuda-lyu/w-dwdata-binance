@@ -267,7 +267,7 @@ describe('api-http', function() {
     })
 
     it('H7 內建fetch之連線、回應標頭與本體之上限逾時歸為timeout; 未回應即中斷為ECONNRESET; 無代碼者null', async function() {
-        //W24: 錯誤代碼之對應(各上限秒數長, 以替身拋出內建fetch之錯誤形狀; 實測見sgud/exp/experience.md)
+        //W24: 錯誤代碼之對應(各上限秒數長, 以替身拋出內建fetch之錯誤形狀; 實測見sgud/exp/experience_20261201.md)
         let real = globalThis.fetch
         let cases = [
             [{ code: 'UND_ERR_CONNECT_TIMEOUT' }, ['timeout', 'ETIMEDOUT']],
@@ -457,7 +457,7 @@ describe('api-http', function() {
         //2xx而回應不合格
         script = [reply(200, '<html>x</html>')]
         r = await run(`${ep()}?signature=Zinv`)
-        assert.deepStrictEqual(r.logs, ['invalid response for symbol[TESTUSDT]', ...none(`${ep()}?signature=***&${q}`)])
+        assert.deepStrictEqual(r.logs, ['invalid response for symbol[TESTUSDT]', 'can not get k-data for symbol[TESTUSDT] kind[invalidResponse] status[200] code[null] attempts[1]', ...none(`${ep()}?signature=***&${q}`)])
     })
 
     it('H11 送出請求之六個公開函數於各種回應下, console各列(log、warn、error)皆不含端點帶入之帳密與查詢秘密值', async function() {

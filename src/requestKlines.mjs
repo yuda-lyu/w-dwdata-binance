@@ -7,6 +7,7 @@ import delay from 'wsemi/src/delay.mjs'
 import timers from './timers.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import parseRetryAfter from './retryAfter.mjs'
+import isKlineNum from './klineNum.mjs'
 
 
 //FETCH_OPTS, 請求之選項: [名稱, 預設, iseint之範圍, 種類描述(opt.debug警告用)]; 計時毫秒用'timer'(上限2147483647, 超過時setTimeout會改以1毫秒觸發), 次數用'count'
@@ -152,8 +153,8 @@ let requestOnce = async (endpoint, params, timeRequest, body) => {
 
 
 /**
- * K線回應之一列是否合格(內部使用)：為陣列且至少11欄(輸出所用之欄)，開盤時間(第0欄)與收盤時間(第6欄)為0起之毫秒時間戳，開高低收量(第1~5欄)為有限之數字或數字字串，成交金額、筆數、主動買入量與額(第7~10欄)不為空。
- * 第7~10欄只檢查不為空，不檢查是否為數字：指數類之K線無此數據，其值由交易所填(溢價指數為0)，無法由既有之資料確定恆為數字；空者則不收，因分段檔之空欄即視為不完整(見checkDataComplete)。
+ * K線回應之一列是否合格(內部使用)：為陣列且至少11欄(輸出所用之欄)，第0~6欄皆為合格之數值(見isKlineNum，合併時亦以其判定)，其中開盤時間(第0欄)與收盤時間(第6欄)為0起之毫秒時間戳，成交金額、筆數、主動買入量與額(第7~10欄)不為空，其為數值者前後亦不得帶空白。
+ * 第7~10欄不檢查是否為數值：指數類之K線無此數據，其值由交易所填(溢價指數為0)，無法由既有之資料確定恆為數字；空者則不收，因分段檔之空欄即視為不完整(見checkDataComplete)。
  *
  * @function isKlineRow
  * @param {*} v - 回應之一列
@@ -164,7 +165,8 @@ let isKlineRow = (v) => {
         return false
     }
     let isTs = (x) => iseint(x, { use: 'timestamp', min: 0 })
-    return isTs(v[0]) && isTs(v[6]) && v.slice(1, 6).every((x) => isenum(x)) && v.slice(7, 11).every((x) => trim(x) !== '')
+    let isRest = (x) => trim(x) !== '' && (isKlineNum(x) || !isenum(x)) //不為空; 為數值者(isenum不計前後之空白)須通過同一判定
+    return v.slice(0, 7).every(isKlineNum) && isTs(v[0]) && isTs(v[6]) && v.slice(7, 11).every(isRest)
 }
 
 

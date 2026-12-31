@@ -34,10 +34,10 @@
 
 - `downloadData`之`timeStart`、`timeEnd`只收ISO形式:`YYYY-MM-DD`(該日00:00)、`YYYY-MM-DDTHH:mm`、`YYYY-MM-DDTHH:mm:ss`、`YYYY-MM-DDTHH:mm:ss.SSS`(`T`可為一個空白),時刻之尾端可帶`Z`或`±hh:mm`.**帶時差者依其時差**換算(wsemi`timeTZ2ms`),與`opt.timeZone`無關;不帶者依`opt.timeZone`(`time2ms`,W41).
 - 本套件只補齊秒數與把空白換成`T`;日期、時刻、時差之存在一律由wsemi之`isday`、`istime`、`istimems`、`istimeTZ`、`istimemsTZ`判定,不自寫、不經dayjs或原生`Date`(前者把`'2024-02-30'`進位為03-01,後者依主機時區).`'24:00'`依wsemi為無效(次日0時寫次日之`00:00`).
-- 無效(其他寫法、不存在、早於1970-01-01T00:00:00Z(W35)、換算後晚於9999-12-31T23:59:59.999Z)一律拒同一則固定訊息`invalid timeStart: must be a date or time string YYYY-MM-DD or YYYY-MM-DDTHH:mm[:ss[.SSS]] (a time may end with Z or an offset such as +08:00) from 1970-01-01T00:00:00Z to 9999-12-31T23:59:59.999Z`(`timeEnd`同),先於任何連網,不帶輸入值.
+- 無效(其他寫法、不存在、早於1970-01-01T00:00:00Z(W35)、換算後晚於9999-12-31T23:59:59.999Z(帶不帶時差同一處判定:`timeInput2ms`之出口,回`NaN`))一律拒同一則固定訊息`invalid timeStart: must be a date or time string YYYY-MM-DD or YYYY-MM-DDTHH:mm[:ss[.SSS]] (a time may end with Z or an offset such as +08:00) from 1970-01-01T00:00:00Z to 9999-12-31T23:59:59.999Z`(`timeEnd`同),先於任何連網,不帶輸入值.
 - 不套:資金費率與metrics之`timeStart`、`timeEnd`只收`YYYY-MM-DDTHH:mm:ss`(`checkTime`,W22),不收時差.
 - `dayStart`(`saveData`、`syncData`、`getIntervalPlan`):`isday`已擋不存在之日期;改前無效者改用預設,現給了而無效即拒(W35).
-- 測試:`unit-timeText` TX1~TX5;`api-downloadDataTime` DT-A~DT-E(實際送出之起訖);`api-saveDataWrite` SW7;`api-requestKlines` K16;`api-downloadDataOpts` DD6(年份超出9999).
+- 測試:`unit-timeText` TX1~TX5;`api-downloadDataTime` DT-A~DT-F(實際送出之起訖;DT-F為上限,兩引數各驗);`api-saveDataWrite` SW7;`api-requestKlines` K16;`api-downloadDataOpts` DD6(年份超出9999).
 
 ### W41 時刻與目標時區之牆鐘字串之互轉(`src/timeZone.mjs`)
 

@@ -8,7 +8,7 @@ import chkPath from 'wsemi/src/chkPath.mjs'
 //SEGMENT, chkPath之路徑之一段之設定(判定同wsemi isFileName(v, { platform: 'win32', win32Strict: true }): 固定套Windows之嚴格規則而不依執行環境, 同一值於各平台之結果相同), 另拒純空白(含全形空白、不換行空白等, 會成為名稱看不見之資料夾)
 let SEGMENT = Object.freeze({ segment: true, nonBlank: true })
 
-//ROOT, chkPath之根資料夾路徑之設定: 不為純空白亦不含純空白之段(經path.resolve會成為名稱為空白之資料夾), 於Windows另拒其他程式無法開啟或刪除之名稱(任一段為不帶副檔名之保留裝置名, 或以點、空白結尾; 建夾時亦會被拒, 於此先於任何連網與建夾拒收)
+//ROOT, chkPath之根資料夾路徑之設定: 不為純空白亦不含純空白之段(經path.resolve會成為名稱為空白之資料夾), 於Windows另拒其他程式無法開啟或刪除之名稱(任一段為不帶副檔名之保留裝置名, 或以點、空白結尾)與無從建立之上層(最末段以外之任一段含控制字元或<>:"|?*); 建夾時亦會被拒, 於此先於任何連網與建夾拒收
 let ROOT = Object.freeze({ nonBlank: true, winName: true })
 
 
@@ -19,7 +19,7 @@ let checkStr = (v, name) => {
     }
 }
 
-//checkPathRoot, 根資料夾路徑(fdData): 非空字串、不含NUL, 且合於ROOT; 為使用端指定之路徑, 可含分隔字元與'..'
+//checkPathRoot, 根資料夾路徑(fdData): 判定為chkPath配ROOT(拒絕條件見saveData之〈根資料夾〉); 為使用端指定之路徑, 可含分隔字元與'..'
 let checkPathRoot = (v, name) => {
     let msg = chkPath(v, name, ROOT)
     if (msg !== '') {

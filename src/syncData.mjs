@@ -27,7 +27,7 @@ import { ms2time } from './timeZone.mjs'
  * @param {string} [opt.interval='1m'] - K 線週期鍵（如 '1m', '5m', '1hr', '4hr', '1day'），透傳給 saveData，全部週期鍵與取得方式(直接下載或依時區合併)見 saveData；給了而非非空字串或無效即拋
  * @param {string} [opt.aggregateFrom='auto'] - 取得方式('auto'、'none'或基底週期鍵)，透傳給 saveData，見 saveData；週期鍵、取得方式與時區於建立時即以 getIntervalPlan 檢查，無效即拋(未啟動計時器)
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 saveData；決定資料口徑，給了而無效即拋；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)，詳見 saveData
- * @param {string} [opt.fdData='./data'] - 資料儲存的根資料夾；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(非字串、空字串、全為空白、含NUL、讀取拋錯)即拋錯(同saveFunding)
+ * @param {string} [opt.fdData='./data'] - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)；決定寫入目標，undefined與null視為未給(用預設)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拋錯'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(未啟動計時器)；代理為行程層級之設定，見downloadData
  * @param {boolean} [opt.useConvertToCsv] - 已停用：一律以 CSV 格式儲存（舊版給予false時會導致不儲存任何檔案）
  * @param {number} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數(0至2147483647之整數)，透傳給 saveData，擷取時刻須不早於末根名目收棒加此值才視為定稿；執行參數，給了而無效(含Infinity)改用預設，不拋
@@ -66,7 +66,7 @@ let syncData = (name, type, endpoint, symbol, opt = {}) => {
     //rd, opt本身與已移除之opt.proxy(無效即拋, 先於啟動任何計時器); 其後之鍵皆經rd讀取(每鍵只讀一次, 檢查之值即其後使用之值)
     let rd = getNetReader('syncData', opt)
 
-    //fdData, 儲存之根資料夾(含NUL即拋)
+    //fdData, 儲存之根資料夾(無效即拋)
     let fdData = readFdData(rd)
 
     //dayStart, timeZone, aggregateFrom, interval, 皆決定資料口徑, 給了而無效即拋(先於啟動任何計時器)

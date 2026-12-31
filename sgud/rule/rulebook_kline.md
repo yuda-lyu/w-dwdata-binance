@@ -33,8 +33,11 @@
 ### W5 合併之規則
 
 - 各根以時區之界線起訖(每根等長);開=首根之開、高=最高、低=最低、收=末根之收;量、成交額、筆數、主動買入量與額=十進位精確加總(`decimal.js`,不經浮點,小數位數取各根最大者,不捨入、不輸出指數寫法),高低以同法比較、輸出原字串;開始時間=首根、結束時間=末根.
+- **基底數值之判定與下載同一處**(`src/klineNum.mjs`之`isKlineNum`,W14):有限之數字或十進位數字字串,收科學記號,前後不帶空白;不合格者該目標根為`invalidBase`.科學記號之小數位數以寫成非指數寫法者計(`scaleOf`;指數低於-1000者以-1000計,此時值必為0,免為一個`0E-999999999`補出巨大之字串).開高低收輸出原字串,故可為科學記號.
+- 分段檔各欄以`, `分隔:數值欄只去分隔所帶之一個空白(`cellOf`),其餘空白留給判定;讀列不用wsemi`sep`(它去各列前後之空白,末欄帶空白者分不出).時間欄照舊去前後空白.
+- 交易所實際出現之數值寫法:分段檔為帶小數或不帶小數之十進位(含負值與`0`,本機30檔、12663格無科學記號與多餘空白);公開資料檔另有`0E-8`(W27).JSON之數值經轉為文字者另可為`1e-7`、`1e+21`.
 - `decimal.js`由wsemi帶入,免宣告.本套件用自己之複本(`Decimal.clone`,有效位數1000),不改全域設定.改前為自寫之BigInt運算,20萬組隨機輸入之和與比較逐字相同;端到端合併之CPU時間為改前之0.97~1.05倍(`15m`、`1hr`、`1m`基底),故不保留自寫者.
-- 測試:`unit-aggregateData` A1、A2、A5、A6;`api-saveDataAggregate` G1~G4(與逐分鐘聚合之對照解逐位相同).
+- 測試:`unit-aggregateData` A1、A2、A5、A6、A7~A9(科學記號、前後帶空白);`unit-klineNum` KN1~KN3;`api-downloadDataRows` RW8(下載至合併);`api-saveDataAggregate` G1~G4(與逐分鐘聚合之對照解逐位相同).
 
 ### W6 不齊之處置
 
@@ -57,7 +60,7 @@
 
 - 既有六鍵未給`aggregateFrom`時,於`Asia/Taipei`與`UTC`下為直接下載:請求、資料夾、檔名、檔案內容與修改時間、回傳值、console輸出與舊版逐位相同.
 - 於目標之原生格線與時區之界線不對齊之時區(UTC+5:30之`1hr`、UTC+9之`4hr`等)改為合併;有日光節約之時區而須合併者(如`America/New_York`之`4hr`)拋錯;明給`'none'`者為原生格線.以上為破壞性變更,寫於README〈Breaking changes〉.
-- 測試:`api-saveDataIntervals` T7(以`'none'`之既有路徑對拍,12組);`api-saveDataAggregate` G4、G5、G8;與舊版之逐位對拍為一次性之核實(舊版不在本庫),方法見`sgud/exp/experience.md`.
+- 測試:`api-saveDataIntervals` T7(以`'none'`之既有路徑對拍,12組);`api-saveDataAggregate` G4、G5、G8;與舊版之逐位對拍為一次性之核實(舊版不在本庫),方法見`sgud/exp/experience_20261201.md`.
 
 ### W10 訊息格式與拋錯時機(輸入參數檢測規格V17、V19、V20)
 
@@ -99,11 +102,11 @@
 ### W14 每次嘗試之分類
 
 - 應有之根 = 分段請求起訖(同`downloadData`之`startTime`、`endTime`)內之UTC原生格點(`1week`加4天錨點),且名目收棒加`timeGrace`不晚於該次請求前之時刻(恰等於者計入);不以`dataNum`判定.
-- 2xx回應之有效(`requestKlines.mjs`之`isKlineData`,判定只在此一處,先於分類與重試):陣列且**各列皆合格**(空陣列有效).一列合格(`isKlineRow`)為:陣列且至少11欄;第0、6欄為0起之毫秒時間戳;第1~5欄為有限之數字或數字字串;第7~10欄不為空(指數類之K線無此數據,其值由交易所填,故不驗是否為數字).任一列不合格即整個回應為`invalidResponse`(重試,用盡列入`failed`,不寫檔),不丟棄壞列而收其餘:少一列與交易所缺棒無從分辨.
-- 無效回應之訊息`invalid response for symbol[...]`**每次嘗試各印一行**(刻意,同W17、W28).
+- 2xx回應之有效(`requestKlines.mjs`之`isKlineData`,判定只在此一處,先於分類與重試):陣列且**各列皆合格**(空陣列有效).一列合格(`isKlineRow`)為:陣列且至少11欄;第0~6欄皆通過`isKlineNum`(`src/klineNum.mjs`,與合併共用;W5):有限之數字或十進位數字字串,收科學記號,前後不帶空白或換行;第0、6欄另須為0起之毫秒時間戳;第7~10欄不為空,為數值者亦須通過`isKlineNum`(指數類之K線無此數據,其值由交易所填,故不驗是否為數字).任一列不合格即整個回應為`invalidResponse`(重試,用盡列入`failed`,不寫檔),不丟棄壞列而收其餘:少一列與交易所缺棒無從分辨.
+- 無效回應之訊息`invalid response for symbol[...]`**每次嘗試各印一行**(刻意,同W17、W28);`kind`非`ok`者(含重試用盡之`invalidResponse`)另印一行彙整`can not get k-data for symbol[...] kind[...] status[...] code[...] attempts[...]`,與`downloadFunding`、`downloadMetrics`一致.
 - 已取得之根 = 該次回應之各根 ∪ 嘗試後分段檔之各根;應有而未取得者依該次嘗試分類:2xx有效回應(含空陣列) ⇒ 有效觀察(`missing`);4xx/5xx(400、403、418、429除外)且同一K線端點於本次執行對別的分段回過2xx有效回應 ⇒ 有效觀察(`httpError`);其餘(連線錯誤、逾時、400、403、418、429、2xx而回應無效、3xx等其餘非2xx、本次無任何2xx有效回應之4xx/5xx) ⇒ 不算觀察.不以其他端點(如時間端點)補認可達:只下載單一分段而該段回錯誤、或端點路徑有誤而一律404,皆不計.
 - 每次執行每根至多1次有效觀察(每段每次執行只嘗試一次).
-- 測試:`api-saveDataGaps` S8、S8x、S9、S10、S19;`unit-gaps` U1;`api-requestKlines` K9;`api-downloadDataRows` RW1~RW4;`unit-funding` U2.
+- 測試:`api-saveDataGaps` S8、S8x、S9、S10、S19;`unit-gaps` U1;`api-requestKlines` K9;`api-downloadDataRows` RW1~RW4(RW2、RW4含彙整行);`unit-klineNum` KN1~KN3;`unit-funding` U2.
 
 ### W15 標註、紀錄檔、完整性、手動重置
 

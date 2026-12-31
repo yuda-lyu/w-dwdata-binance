@@ -6,7 +6,7 @@
 
 | 功能 | 狀態 | 規則帳本 | 測試檔 |
 |---|---|---|---|
-| `downloadData`(下載指定區間之K線,可轉CSV) | 已完成;重試與逾時(回傳值不變);回應之任一列不合格即整個回應無效而重試(晚於1.0.111) | W13、W14 | `api-requestKlines`(K12)、`api-saveData`、`api-downloadDataRows`(RW1~RW7) |
+| `downloadData`(下載指定區間之K線,可轉CSV) | 已完成;重試與逾時(回傳值不變);回應之任一列不合格即整個回應無效而重試(晚於1.0.111),重試用盡印彙整行(同`downloadFunding`、`downloadMetrics`;晚於1.0.112) | W13、W14 | `api-requestKlines`(K12)、`api-saveData`、`api-downloadDataRows`(RW1~RW8) |
 | 重試與逾時(`requestKlines`) | 已完成;`Retry-After`依標準文法判讀(`src/retryAfter.mjs`),不合文法或日期不存在者依退避,多值只看第一項(晚於1.0.107);退避之倍數先封頂再相乘 | W13 | `api-requestKlines`(K10、K17~K20)、`api-saveDataGaps`、`api-hostTimeZone`(HT13) |
 | 嘗試之分類與可達之判定 | 已完成 | W14 | `api-saveDataGaps`、`api-requestKlines` |
 | 暫無數據與缺根之標註(每資料夾一個紀錄檔`_gaps.json`、`readGaps`、`useResetGaps`) | 已完成;每次執行讀一次、有變動才原子寫入;讀不到紀錄檔時`saveData`先於連網即失敗、`readGaps`拋錯(晚於1.0.108) | W15、W16、W43 | `unit-gaps`、`api-saveDataGaps`(S20~S26)、`api-saveData`(I8) |
@@ -17,7 +17,8 @@
 | `saveData` 既有六鍵(`1m`,`5m`,`15m`,`30m`,`1hr`,`4hr`)直接下載 | 已完成;於`Asia/Taipei`與`UTC`下與1.0.59逐位相同 | W4、W9 | `api-saveData`、`api-saveDataIntervals`(T1~T7) |
 | `saveData` 新增週期鍵(`3m`,`2hr`,`6hr`,`8hr`,`12hr`,`1day`,`1week`) | 已完成 | W1、W4 | `api-saveDataIntervals`(T1~T6)、`unit-intervals` |
 | `opt.aggregateFrom`(`auto`預設、`none`、基底週期鍵)與`getIntervalPlan` | 已完成;預設一律`auto`(不依鍵而異) | W2、W3、W7、W10 | `unit-intervals`、`api-saveDataAggregate` |
-| 依時區之界線合併(`aggregateData`) | 已完成;十進位精確加總(`decimal.js`,由wsemi帶入)、基底定稿判定、`aggregate.missing` | W5、W6、W8、W12 | `unit-aggregateData`(A1~A6)、`api-saveDataAggregate`(G1~G17) |
+| 依時區之界線合併(`aggregateData`) | 已完成;十進位精確加總(`decimal.js`,由wsemi帶入)、基底定稿判定、`aggregate.missing` | W5、W6、W8、W12 | `unit-aggregateData`(A1~A9)、`api-saveDataAggregate`(G1~G17) |
+| K線數值之單一判定(`src/klineNum.mjs`之`isKlineNum`:十進位有限數字,收科學記號,不收前後帶空白者;下載之回應列與合併之基底列共用) | 已完成(晚於1.0.112) | W5、W14 | `unit-klineNum`(KN1~KN3)、`api-downloadDataRows`(RW1、RW4、RW8)、`unit-aggregateData`(A7~A9) |
 | `syncData`、`syncFunding`、`syncMetrics` | 已完成;建立時檢查週期鍵(`interval`給了而無效即拋)、取得方式、時區,透傳`aggregateFrom`;`run`重複呼叫只建一個計時器,`stop`後可再`run`;`syncData`每輪之時間上限至少1毫秒 | W11、W40 | `api-saveDataAggregate`(G14、G17)、`api-entrances`(N11)、`api-syncDataBudget`(SB1)、`unit-optionMatrix`(OM7、OM10) |
 | 請求形狀之一般化(`requestRows`:`isData`、`afterOk`、`send`;`classifyResult`之判定函數) | 已完成;K線經`KLINE_SHAPE`行為逐位不變 | W17 | `unit-funding`(U2)、`api-requestKlines`(K9、K14)、對拍`test/tools/parity.mjs` |
 | `downloadFunding`(資金費率歷史之下載、自動分頁、同時刻之一般與特別費率) | 已完成(1.0.82) | W17、W18、W22 | `unit-funding`(U1~U4)、`api-funding`(F1~F7b) |
@@ -45,7 +46,7 @@
 | 資料夾之建立與列舉(`src/folders.mjs`、`listMonthTags`:跟進目錄連結,建不起來以固定訊息拒,先於連網;K線兩種模式、合併資料夾、資金費率與metrics之資料夾;不另判定資料夾是否存在) | 已完成;`saveFunding`、`saveMetrics`改於入口建夾,無資料時留下空資料夾(晚於1.0.111) | W36 | `unit-folders`(FD2、FD3)、`unit-monthStore`(MS9、MS10、MS13)、`api-saveDataWrite`(SW1、SW2)、`api-funding`(F13、F18)、`api-metrics`(M15) |
 | 讀不到與不存在分開(`src/fileState.mjs`:分段檔、合併檔、月檔、紀錄檔之狀態、大小、修改時間、內容,與月檔資料夾之列舉;讀不到以固定訊息失敗,既有資料不動,下一次執行自行補做) | 已完成(晚於1.0.108);無重試;依賴wsemi 1.9.127 | W43 | `unit-fileState`(FS1~FS4)、`unit-monthStore`(MS13~MS19)、`unit-gaps`(U14~U18、C7)、`unit-aggregateFolder`(AF6~AF9)、`api-saveDataGaps`(S25~S31、S27b)、`api-funding`(F17)、`api-metrics`(M14) |
 | 分段檔、合併檔、月檔、紀錄檔之原子寫入(wsemi `fsWriteTextAtomic`、`fsDeleteFileSafe`)與寫檔失敗之處置:分段與合併檔失敗以固定訊息reject(錯誤碼於`code`,其餘分段照寫,缺根紀錄照更新);月檔失敗為`saveError`;紀錄檔失敗只記錄 | 已完成(晚於1.0.105);占用類錯誤之重試為同步阻塞(排程批次工具可接受);分段檔之修改時間設於暫存檔後才就位,設不了者不就位(晚於1.0.111) | W37、W15、W33 | `api-saveDataWrite`(SW3~SW5、SW9)、`api-saveData`(I13、I14)、`unit-monthStore`(MS11、MS12)、`unit-gaps`(U9) |
-| 輸入之時間之寫法、時差與存在(`downloadData`之`timeStart`、`timeEnd`:只收ISO形式,帶`Z`或`±hh:mm`者依其時差,不存在者拒;`dayStart`:存在之日期) | 已完成(晚於1.0.111) | W38 | `unit-timeText`(TX1~TX5)、`api-downloadDataTime`(DT-A~DT-E)、`api-saveDataWrite`(SW7)、`api-downloadDataOpts`(DD6;年份超出9999者拒)、`unit-intervals`(I10)、`api-saveDataAggregate`(G18) |
+| 輸入之時間之寫法、時差與存在(`downloadData`之`timeStart`、`timeEnd`:只收ISO形式,帶`Z`或`±hh:mm`者依其時差,不存在者拒;換算後晚於9999年者帶不帶時差皆拒;`dayStart`:存在之日期) | 已完成(晚於1.0.111;不帶時差者之上限晚於1.0.112) | W38 | `unit-timeText`(TX1~TX5)、`api-downloadDataTime`(DT-A~DT-F)、`api-saveDataWrite`(SW7)、`api-downloadDataOpts`(DD6;年份超出9999者拒)、`unit-intervals`(I10)、`api-saveDataAggregate`(G18) |
 | 主入口更名`WDwdataBinance`(舊拼寫`WDwdataBinace`移除,不留別名) | 已完成(晚於1.0.105) | W39 | `api-entrances`(N10)、`api-funding`、`api-http`、`api-metrics` |
 | 選項判定表(逐鍵三句判定;K3例外給了而無效即拋:`dayStart`、`timeZone`、`aggregateFrom`、`interval`、`fdData`、`useDryRun`、`noDataTimes`、`timeNoData`、`dataNum`、`dataSec`等;一般鍵無效取預設,`timeGrace`、`timeBudget`不接受`Infinity`與`'0x10'`) | 已完成(晚於1.0.105) | W40、W13 | `unit-optionMatrix`(OM1~OM10) |
 | 日光節約主機之分段起訖(`addHour`、`addSecond`線性加減,與主機時區脫鉤) | 已完成(晚於1.0.105) | W34 | `api-dstTimeZone`(DT1~DT3)、`api-hostTimeZone`(HT14;300段之起點與檔名不受主機影響) |
@@ -54,6 +55,14 @@
 | 資金費率與metrics之`endpoint`須為完整之http或https網址(wsemi `isHttpUrl`;K線只檢非空字串,刻意) | 已完成(晚於1.0.107) | W22 | `api-funding`(F7c)、`api-metrics`(M5b) |
 
 ## 最近一次驗證
+
+### 彙整行、時間上限、數值之寫法(dn1981,2026-12-31;晚於1.0.112)
+
+- 範圍:W5、W14、W38;`fdData`(W23)與紀錄檔之時刻(W15)只改註解.wsemi 1.9.132.新測試檔:`unit-klineNum`.
+- 測試:`npm test`37檔、540案通過,0失敗.全程以假`fetch`或本機假交易所,未連真實交易所.
+- 修前紅:現行測試對改前`src`有11案紅;改回舊寫法與手寫變異共11項全部轉紅.
+- 有效輸入之對拍(改前`src`對現行):`test/tools/parity.mjs`全矩陣182案、2,366步、請求11,444次、檔44,237個,差異0.
+- 機械變異(改動行,全部候選):`aggregateData`、`klineNum` 61項殺54,補案後再殺1,等價6;`requestKlines`、`downloadData`、`timeZone` 47項殺42,存活5項揭示時間欄仍收前後帶空白者而改碼,`requestKlines`重跑41項殺38,等價3.
 
 ### 時間字串、回應列、寫檔與路徑之檢查收嚴(bn1830,2026-12-29;晚於1.0.111)
 
@@ -115,7 +124,7 @@
 - `url`訊息之遮罩(W26):路徑內之權杖(非鍵值對形式)不遮;端點自帶之非秘密查詢參數亦顯示為`***`(秘密鍵名無法列舉,未列名者一律遮);主機名稱以`token`、`secret`等結尾且帶埠號者,其後內容一併遮掉.
 - 直接匯入`src/`之使用端原靠`HTTP_PROXY`、`HTTPS_PROXY`自動經代理者,須設`NODE_USE_ENV_PROXY=1`或`--use-env-proxy`,否則直接連線且不報錯.
 - 內建`fetch`之上限無法由`opt`調整:連線10秒、回應標頭與本體各約300秒(`timeRequest`大於300000時以300秒為準,實測304秒);轉址20次;拒絕連向少數保留埠.
-- 上市前之長期間(例:小週期且`dayStart`遠早於上市):紀錄檔為每資料夾一個(`_gaps.json`),每次執行讀一次、有變動才寫;標註前每輪重抓同現行(紀錄每輪更新而重寫整檔),標註後不再請求且紀錄無變動則不寫.`1m`自2017年全為上市前之最壞情形約8萬個分段、檔約27MB(上限64MiB),讀入與逐範圍檢查之成本隨分段數線性增加(每範圍約2個時區字串解析,約數十微秒;實測數字見`sgud/exp/experience.md`).
+- 上市前之長期間(例:小週期且`dayStart`遠早於上市):紀錄檔為每資料夾一個(`_gaps.json`),每次執行讀一次、有變動才寫;標註前每輪重抓同現行(紀錄每輪更新而重寫整檔),標註後不再請求且紀錄無變動則不寫.`1m`自2017年全為上市前之最壞情形約8萬個分段、檔約27MB(上限64MiB),讀入與逐範圍檢查之成本隨分段數線性增加(每範圍約2個時區字串解析,約數十微秒;實測數字見`sgud/exp/experience_20261201.md`).
 - 紀錄檔之`interval`或`timeZone`與本次呼叫不符(直接下載者變更`timeZone`而未換`fdData`)時整檔視為無紀錄並於下次寫入時覆蓋(原有之累計丟失);同分段檔之限制,README已載.
 - 有日光節約之時區之直接下載(如`1hr`、`3m`):紀錄檔之範圍須在所屬分段之請求起訖內,分段起訖為線性之牆鐘字串、跨回撥者比名目長1小時,故上界給2小時餘裕(`unit-gaps` U12);回撥重複之一小時內第二次出現之根不記入紀錄檔(W41).
 - 行程於寫暫存檔與改名之間被終止時,暫存檔`_gaps.json.<pid>-<時間>-<隨機>.tmp`或`<分段檔名>.<pid>-….tmp`會殘留(檔名含pid,不會被其後之執行清除;不會被當成分段或紀錄,僅為雜檔).

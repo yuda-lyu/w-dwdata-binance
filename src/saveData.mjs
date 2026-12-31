@@ -69,7 +69,8 @@ let saveSegment = (fp, cs, tReq) => {
  * 基底由週期鍵、timeZone與aggregateFrom決定，與端點無關；價格與溢價指數請以相同之aggregateFrom呼叫(或明給同一個基底週期鍵)，並可比對兩者回傳之aggregate.key是否相同以確認用了同一基底與界線。交易所於少數維護日各週期之資料不一致(實測溢價指數由8hr與由4hr合併之台北日線，2020至2026年約10日不等，多為筆數欄；價格無此現象)，故不同基底之合併結果可能不同，需與既有資料可比者請明給基底週期鍵。
  * 須合併時timeZone須於資料期間(dayStart至現在後1年)內為固定偏移，有日光節約時間或偏移變動者拋錯(請改給固定偏移，如'Etc/GMT+5'，或執行環境之Intl支援時之'-05:00')，各根之時長恆為該週期之秒數，不提供23或25小時之日；'auto'而目標之原生格線於期間內之各偏移下皆對齊者(例如有日光節約之時區之3m、1hr)為直接下載，不要求固定偏移(直接下載時，日光節約回撥之一小時內時間標示會重複；各分段為本段起點至下一段起點，切換日不缺、不重複)。絕對值小於30分之非零偏移不支援(時間函式庫無法正確處理)。
  * 週期鍵、opt.aggregateFrom(給了而無效)、opt.timeZone無效時拋錯，拋錯先於任何連網、建夾、寫檔，訊息依'invalid <名稱>: must be <種類>'且不帶輸入值。
- * name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與<>:"|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者)、不全為空白(含全形空白等；各平台同一判定)；opt.fdData(根資料夾)給了而無效(非字串、空字串、全為空白或含全為空白之段、含NUL、讀取拋錯，於Windows另含不帶副檔名之保留裝置名或以點、空白結尾之段；undefined與null視為未給)亦同。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值。
+ * name與type為儲存路徑之一段：非空字串，且不含'/'與反斜線、不為'.'與'..'、不含控制字元(含NUL)與<>:"|?*、尾端非點或空白、不為Windows保留裝置名(CON、NUL、COM1等，大小寫不分，含加副檔名者)、不全為空白(含全形空白等；各平台同一判定)。無效時於任何連網、建夾、寫檔前拋錯，訊息依'invalid <名稱>: must <規則>'且不帶輸入值。
+ * 〈根資料夾〉opt.fdData(與readGaps、readFunding、readMetrics之fdData)為使用端指定之路徑，可含分隔字元與'..'；下列任一者為無效，拋錯之時機與訊息格式同上：非字串、空字串、讀取拋錯；含NUL；全為空白，或任一段全為空白(含全形空白等)；於Windows另含(與'..'相消之段不計)任一段為不帶副檔名之保留裝置名('nul'；'nul.txt'可)或以點、空白結尾，以及最末段以外之任一段含控制字元或<>:"|?*(路徑起首之磁碟代號與'\\?\'前綴不計)。
  * 資料夾之存在與建立一律跟進連結(目錄連結或junction指向之資料夾視為存在，不因此每次重抓)；opt.fdData指向一般檔案、或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)。
  * 寫檔：分段檔與合併檔以同夾暫存檔再改名之方式寫入(wsemi之fsWriteTextAtomic，被他行程開著等占用時有界重試，重試為同步等待，屬排程批次工具可接受之成本)，行程中途結束不會留下半份檔；分段檔於改名就位前即把暫存檔之修改時間設為請求時刻，寫入失敗或修改時間設不成者不就位，既有之檔不動。任一分段檔寫入失敗(含設定修改時間失敗)時，其餘分段仍照常處理並更新缺根紀錄，最後以固定訊息'failed to write the segment file'(設定修改時間失敗為'failed to set the modification time of the segment file'；不帶路徑，系統錯誤碼設於err.code)拒絕，不再當成成功；已寫成之分段保留，下次呼叫再補。每個寫不成之分段檔各印一行'can not save file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)'(不含根資料夾之路徑)；缺根紀錄檔寫不成者印同格式之一行，不使呼叫拒絕。
  * 讀不到既有之檔(權限、占用、開檔數過多等；與檔案不存在分開)：一律以固定訊息拒絕(不帶路徑，系統錯誤碼設於err.code)，不當成檔案不存在而重抓覆寫，既有之檔不動，恢復可讀後之下次呼叫自行補齊。缺根紀錄檔讀不到者'failed to read the gap record file'，先於任何連網；判定某舊分段是否完整而讀不到該檔者'failed to read the state of a data file'(狀態)或'failed to read a data file'(內容)，該段與更舊之分段本次不處理(分段由新到舊處理，已寫成之較新分段保留)；下載後更新缺根紀錄而讀不到該分段檔者，該段之紀錄本次不更新(印'can not read file <name>/<type>/<資料夾名>/<檔名> (<錯誤類別與代碼>)')，其餘分段照常，全部處理完後以同上之訊息拒絕；合併時讀不到基底分段檔或既有之合併檔者亦同上之訊息，不再寫合併檔(已寫成之基底分段、缺根紀錄與較早之合併檔保留)。
@@ -90,7 +91,7 @@ let saveSegment = (fp, cs, tReq) => {
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給，其餘拒絕'invalid opt: must be a readable object')
  * @param {String} [opt.dayStart='2020-01-01'] - 抓取起始時間（ISO 格式；存在之日期 YYYY-MM-DD，且其 00:00 依 timeZone 不早於 1970-01-01T00:00:00Z）；決定資料起點，undefined與null視為未給(用預設)，給了而無效(非字串、不存在之日期如'2024-02-30'、早於1970)即拋錯，不改用預設，訊息'invalid opt.dayStart: must be a date string YYYY-MM-DD not earlier than 1970-01-01T00:00:00Z'
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與 epoch 互轉所用的固定時區（IANA 時區名，如 'UTC'、'Asia/Taipei'），與下載機器本地時區脫鉤，確保跨機器產出的時間標籤一致，並透傳給 downloadData；決定資料口徑，undefined與null視為未給(用預設)，給了而無效即拋錯；須合併者須為無夏令時間之固定偏移時區，直接下載者於夏令時間切換日之分段會重複或缺漏(各段起訖以時間字串經wsemi之addHour、addSecond線性加減，與下載機器之本地時區脫鉤)；變更timeZone或dayStart時直接下載者須改用新的fdData或刪除既有檔案(合併者之資料夾名含偏移與dayStart，不共用)
- * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，undefined與null視為未給(用預設)，給了而無效(規則見上)即拋錯(同saveFunding)
+ * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)；決定寫入目標，undefined與null視為未給(用預設)
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕'invalid opt.proxy: not supported, use NODE_USE_ENV_PROXY=1 with HTTPS_PROXY'(先於任何連網、建夾、寫檔)；代理為行程層級之設定，見downloadData
  * @param {Boolean} [opt.useConvertToCsv] - 已停用：一律以 CSV 格式儲存（舊版給予false時會導致不儲存任何檔案）
  * @param {Integer} [opt.timeGrace=60000] - 名目收棒後之寬限毫秒數(0至2147483647之整數，接受數字字串)，幣安於名目收棒後仍可能短暫回傳非定稿值（實測現貨約1秒、溢價指數可達15秒），擷取時刻須不早於末根名目收棒加此值才視為定稿；執行參數，給了而無效(負數、小數、Infinity、NaN、'0x10'、超過上限)改用預設，不拋(Infinity會使分段永遠被判為未收棒而每次重抓，故不接受)
@@ -130,7 +131,7 @@ let saveData = async(name, type, endpoint, symbol, interval, opt = {}) => {
     //rd, opt本身與已移除之opt.proxy(無效即拋, 先於任何連網、建夾、寫檔); 其後之鍵皆經rd讀取(每鍵只讀一次, 檢查之值即其後使用之值)
     let rd = getNetReader('saveData', opt)
 
-    //fdData, 儲存之根資料夾(含NUL即拋)
+    //fdData, 儲存之根資料夾(無效即拋)
     let fdData = readFdData(rd)
 
     //dayStart, timeZone, aggregateFrom, 皆決定資料口徑, 給了而無效即拋(先於任何連網、建夾、寫檔)

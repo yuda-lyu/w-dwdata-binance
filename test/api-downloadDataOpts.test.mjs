@@ -161,10 +161,10 @@ describe('api-downloadDataOpts', function() {
             let { r, err, logs } = await call({ timeZone: 'UTC', retryTimes: 0 })
             assert.strictEqual(err, null, String(i))
             assert.strictEqual(r, undefined, String(i))
-            //W14: 無效回應每次嘗試各印一行; 不印原始訊息與堆疊
-            assert.strictEqual(logs.length, 3, `${i} ${JSON.stringify(logs)}`)
-            assert.deepStrictEqual([logs[0], logs[2]], ['invalid response for symbol[TESTUSDT]', 'invalid k-data for symbol[TESTUSDT]'], String(i))
-            assert.ok(logs[1].startsWith('url http://127.0.0.1:'), logs[1])
+            //W14: 無效回應每次嘗試各印一行, 用盡另印一行彙整; 不印原始訊息與堆疊
+            assert.strictEqual(logs.length, 4, `${i} ${JSON.stringify(logs)}`)
+            assert.deepStrictEqual([logs[0], logs[1], logs[3]], ['invalid response for symbol[TESTUSDT]', 'can not get k-data for symbol[TESTUSDT] kind[invalidResponse] status[200] code[null] attempts[1]', 'invalid k-data for symbol[TESTUSDT]'], String(i))
+            assert.ok(logs[2].startsWith('url http://127.0.0.1:'), logs[2])
         }
     })
 

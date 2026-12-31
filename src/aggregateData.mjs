@@ -14,22 +14,26 @@ import { ensureFolder } from './folders.mjs'
 import { isDataFile, statDataFile, readDataFile } from './fileState.mjs'
 import { openGapStore } from './gaps.mjs'
 import { ms2time, ms2tag, time2ms } from './timeZone.mjs'
+import isKlineNum from './klineNum.mjs'
 
 
 let H = 3600 * 1000
 
 let mod = (x, m) => ((x % m) + m) % m
 
-//reDec, 十進位數字字串
-let reDec = /^-?\d+(\.\d+)?$/
-
 //D, 十進位運算(精確, 不經浮點): 有效位數1000遠大於任何價量之位數, 加總不捨入; 輸出恆不用指數寫法
 let D = Decimal.clone({ precision: 1000, rounding: Decimal.ROUND_DOWN, toExpNeg: -9e15, toExpPos: 9e15 })
 
-//scaleOf, 十進位數字字串之小數位數
+//EXP_MIN, 計小數位數時指數之下限: 通過isKlineNum之值中, 指數更小者只可能為0(如'0E-999999999'), 不限則為一個0補出巨大之字串
+let EXP_MIN = -1000
+
+//scaleOf, 十進位數字字串(可為科學記號)寫成非指數寫法時之小數位數: 尾數之小數位數減指數, 不小於0
 let scaleOf = (s) => {
-    let i = s.indexOf('.')
-    return i < 0 ? 0 : s.length - i - 1
+    let k = s.search(/e/i)
+    let m = k < 0 ? s : s.slice(0, k)
+    let e = k < 0 ? 0 : Math.max(Number(s.slice(k + 1)), EXP_MIN)
+    let i = m.indexOf('.')
+    return Math.max((i < 0 ? 0 : m.length - i - 1) - e, 0)
 }
 
 //decSum, 十進位字串加總, 小數位數取各值之最大者; 和為0者不帶負號
@@ -48,6 +52,9 @@ let decCmp = (a, b) => new D(a).cmp(b)
 
 //COLS_NUM, 數值欄之位置(開高低收、量、成交額、筆數、主動買入量與額)
 let COLS_NUM = [1, 2, 3, 4, 5, 7, 8, 9, 10]
+
+//cellOf, 基底一列第i欄之內容: 數值欄只去分隔', '所帶之一個空白, 另帶之空白留給isKlineNum判為不合格(同下載); 其餘欄去前後空白
+let cellOf = (c, i) => (COLS_NUM.includes(i) ? c.replace(/^ /, '') : trim(c))
 
 //mergeRows, 合併基底各根: 開=首根之開、高=最高、低=最低、收=末根之收, 量、成交額、筆數、主動買入量與額=加總, 開始時間=首根之開始時間, 結束時間=末根之結束時間
 let mergeRows = (rows) => {
@@ -83,7 +90,7 @@ let mergeRows = (rows) => {
 /**
  * 將基底週期之分段檔合併為目標週期之分段檔，各根以timeZone(固定偏移)之界線起訖，供saveData於合併時使用。
  * 目標之分段同目標週期鍵之分段(自dayStart 00:00起每段hourInterval小時)；分段檔不存在、根數少於該段應有根數、為最新分段、或所需之基底分段檔之修改時間晚於該分段檔者重算，其餘沿用(以外部方式改動基底分段檔而未令其修改時間晚於合併分段檔者不會重算，刪除該合併分段檔即可強制重算)。
- * 某目標根之基底各根須齊全且皆已定稿(基底所在分段檔之修改時間不早於該基底根之名目收棒加寬限)，否則不輸出該根並記入missing：reason為'open'(目標根尚未收棒加寬限)、'gap'(基底根缺漏)、'invalidBase'(基底根之數值欄無法解析)或'notFinal'(基底根擷取於其收棒前)；早於最早一根基底資料之目標根不列入(上市前)，但缺之基底根所在之分段本次請求失敗者列入(不能當成上市前；該失敗為有效觀察而已有紀錄者亦然)。
+ * 某目標根之基底各根須齊全且皆已定稿(基底所在分段檔之修改時間不早於該基底根之名目收棒加寬限)，否則不輸出該根並記入missing：reason為'open'(目標根尚未收棒加寬限)、'gap'(基底根缺漏)、'invalidBase'(基底根之數值欄不合格，判定同下載，見isKlineNum)或'notFinal'(基底根擷取於其收棒前)；早於最早一根基底資料之目標根不列入(上市前)，但缺之基底根所在之分段本次請求失敗者列入(不能當成上市前；該失敗為有效觀察而已有紀錄者亦然)。
  * 讀不到基底分段檔、既有之合併分段檔(權限、占用、開檔數過多等；與檔案不存在分開)即拋固定訊息'failed to read the state of a data file'(狀態)或'failed to read a data file'(內容)，未給opt.gapStore而讀不到基底資料夾之紀錄檔者拋'failed to read the gap record file'(皆不帶路徑，系統錯誤碼設於err.code)：不當成缺漏而以較少之根重寫合併檔；已寫成之較早合併檔保留，下次依上述規則重算。
  *
  * @function aggregateData
@@ -150,8 +157,8 @@ let aggregateData = (opt) => {
         if (text !== null) {
             r.exists = true
             r.mtimeMs = st.mtimeMs
-            for (let line of sep(text, '\n')) {
-                let cols = map(split(line, ','), trim)
+            for (let line of split(text, /\r?\n/)) { //不用sep: 其去各列前後之空白, 分不出末欄是否帶空白
+                let cols = map(split(line, ','), cellOf)
                 if (cols.length >= 11) {
                     r.rows.set(parseTime(cols[0]), cols)
                 }
@@ -269,7 +276,7 @@ let aggregateData = (opt) => {
                     final = false
                 }
                 for (let c of COLS_NUM) {
-                    if (!reDec.test(r[c])) {
+                    if (!isKlineNum(r[c])) {
                         valid = false
                     }
                 }

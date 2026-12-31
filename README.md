@@ -176,12 +176,12 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 
 - `aggregateFrom` 給了而無效(非字串、非 `'auto'`／`'none'`／上表之週期鍵)即拋 `invalid opt.aggregateFrom: must be one of auto, none, ...`，不改用預設(改用預設會使輸出之界線靜默錯置)。週期鍵、`aggregateFrom`、`timeZone` 無效時之拋錯皆先於任何連網、建夾、寫檔，訊息不帶輸入值。
 - 合併所用之基底與合併之輸出皆不與直接下載之 `<週期鍵>` 資料夾共用；資料夾名含偏移與 `dayStart`，故同一 `fdData` 下以不同時區或不同 `dayStart` 呼叫者各用各的資料夾，不會互相覆蓋或錯位(代價：同時直接下載同一週期者會重複下載)。讀取合併之序列請用回傳之 `aggregate.fd`，或以 `getIntervalPlan(...).key` 組路徑。
-- 合併之規則：開 = 首根之開、高 = 最高、低 = 最低、收 = 末根之收；量、成交額、筆數、主動買入之量與額 = 十進位精確加總；開始時間 = 首根之開始時間、結束時間 = 末根之結束時間。基底不齊、未收棒加寬限(`opt.timeGrace`)或擷取於收棒前之目標根不輸出，列於回傳之 `aggregate.missing`。
+- 合併之規則：開 = 首根之開、高 = 最高、低 = 最低、收 = 末根之收；量、成交額、筆數、主動買入之量與額 = 十進位精確加總(不以科學記號輸出)；開始時間 = 首根之開始時間、結束時間 = 末根之結束時間。數值之判定與下載相同(收科學記號，前後不得帶空白)，不合格者該目標根不輸出(`invalidBase`)。基底不齊、未收棒加寬限(`opt.timeGrace`)或擷取於收棒前之目標根不輸出，列於回傳之 `aggregate.missing`。
 - **不同基底之結果可能不同**：交易所於少數維護日各週期之資料不一致(實測溢價指數由 `8hr` 與由 `4hr` 合併之台北日線，2020 ~ 2026 年約 10 日不等，多為筆數欄；價格無此現象)。需與既有資料可比、或要長期穩定者，請明給 `aggregateFrom`(基底週期鍵)。
 - **價格與溢價指數須同基底同界線**：請以相同之 `aggregateFrom`(或同一個基底週期鍵)與 `timeZone`、`dayStart` 呼叫，並比對兩者回傳之 `aggregate.key`(或 `getIntervalPlan(...).key`)是否相同。
 - 須合併時 `timeZone` 須為固定偏移(每根等長，不提供 23 或 25 小時之日)：有日光節約時間、或於 `dayStart` 至現在後 1 年內改過偏移之時區拋 `invalid opt.timeZone: must be a fixed-offset time zone without daylight saving time, ...`，請改給固定偏移(如 `'Etc/GMT+5'`、`'Etc/GMT-8'`；執行環境之 Intl 支援偏移字串時亦可 `'-05:00'`、`'+08:00'`)。`'auto'` 而原生格線於各偏移下皆對齊者(例：有日光節約之時區之 `3m`、`1hr`)為直接下載，不要求固定偏移，但於日光節約回撥之一小時內，時間標示會重複。偏移須為 0 或絕對值至少 30 分(`invalid opt.timeZone: must be zero or a UTC offset of at least 30 minutes`)；時區須為執行環境可辨識之 IANA 時區名(`invalid opt.timeZone: must be an IANA time zone name on this runtime, e.g. 'Etc/GMT-8'`)。
 - 時間標示、檔名與請求之起訖只依 `timeZone`，與執行主機之時區(含其日光節約時間)無關。
-- `downloadData` 之 `timeStart`、`timeEnd` 收下列寫法(日期與時刻間之 `T` 可為一個空白)，其餘(如 `'2023/11/14'`、`'Nov 14 2023'`)與不存在之日期或時刻(如 `'2024-02-30'`、`'24:00'`；次日 0 時請寫次日之 `00:00`)於任何請求之前拒絕。範圍為 1970-01-01T00:00:00Z 至 9999-12-31T23:59:59.999Z，文字之年份亦不得早於 1970。
+- `downloadData` 之 `timeStart`、`timeEnd` 收下列寫法(日期與時刻間之 `T` 可為一個空白)，其餘(如 `'2023/11/14'`、`'Nov 14 2023'`)與不存在之日期或時刻(如 `'2024-02-30'`、`'24:00'`；次日 0 時請寫次日之 `00:00`)於任何請求之前拒絕。換算後之時刻須在 1970-01-01T00:00:00Z 至 9999-12-31T23:59:59.999Z 之間(帶不帶時差相同)，文字之年份亦不得早於 1970。
 
 | 寫法 | 例 | 解讀 |
 |---|---|---|
@@ -195,7 +195,7 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
 
 抓與用分開：本套件只負責抓、重試與標註「交易所沒有這根」；遇缺數據時怎麼用(略過、不下單等)由使用端決定。
 
-- **重試**：每段之請求失敗時重試 `opt.retryTimes`(預設 3)次，第 i 次前等 `opt.timeRetry × 3^(i−1)` 毫秒(預設 1、3、9 秒，每次不超過 `opt.timeRetryMax`，預設 60 秒)；單一請求逾時 `opt.timeRequest`(預設 30 秒，原無逾時而可永久卡住)。重試之情形：連線錯誤、逾時、HTTP 5xx、429(有 `Retry-After` 且不超過 `timeRetryMax` 時依之：收非負整數秒，或 HTTP 日期之三種標準寫法 `Sun, 06 Nov 1994 08:49:37 GMT`、`Sunday, 06-Nov-94 08:49:37 GMT`、`Sun Nov  6 08:49:37 1994`；有多個值時只看第一個；不合格式或日期不存在者視為未給)、403、HTTP 2xx 而回應無效；400 與其餘 4xx 不重試。有效回應為陣列且各列皆合格(空陣列亦有效)：每列至少 11 欄，開盤與收盤時間為毫秒時間戳，開高低收量為數字，其餘四欄(成交金額、筆數、主動買入量與額)不為空；任一列不合格即整個回應無效。請求成功時不多送請求、不多等待。公開之 `downloadData` 亦重試(回傳值之型別不變)。
+- **重試**：每段之請求失敗時重試 `opt.retryTimes`(預設 3)次，第 i 次前等 `opt.timeRetry × 3^(i−1)` 毫秒(預設 1、3、9 秒，每次不超過 `opt.timeRetryMax`，預設 60 秒)；單一請求逾時 `opt.timeRequest`(預設 30 秒，原無逾時而可永久卡住)。重試之情形：連線錯誤、逾時、HTTP 5xx、429(有 `Retry-After` 且不超過 `timeRetryMax` 時依之：收非負整數秒，或 HTTP 日期之三種標準寫法 `Sun, 06 Nov 1994 08:49:37 GMT`、`Sunday, 06-Nov-94 08:49:37 GMT`、`Sun Nov  6 08:49:37 1994`；有多個值時只看第一個；不合格式或日期不存在者視為未給)、403、HTTP 2xx 而回應無效；400 與其餘 4xx 不重試。有效回應為陣列且各列皆合格(空陣列亦有效)：每列至少 11 欄，開盤與收盤時間為毫秒時間戳，開高低收量為數字或十進位之數字字串(可為科學記號，如 `1e-7`；前後不得帶空白)，其餘四欄(成交金額、筆數、主動買入量與額)不為空，為數值者前後亦不得帶空白；任一列不合格即整個回應無效。請求成功時不多送請求、不多等待。公開之 `downloadData` 亦重試(回傳值之型別不變)。
 - **停止本次執行之後續請求**(續送會延長封鎖或白等)：418(IP 封鎖)；429 之 `Retry-After` 超過上限或用盡重試；403(防火牆封鎖)用盡重試；連續 `opt.netFailTimes`(預設 3，0 為不停止)段皆為連線層失敗(連線錯誤、逾時)。未送之段列入 `failed`(`attempts: 0`)。
 - **每次嘗試之分類**(以根為單位)：應有之根 = 分段請求起訖內之 UTC 原生格點且已收棒加寬限者(名目收棒 + `timeGrace` ≤ 該次請求前之時刻)。
 
@@ -360,7 +360,7 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
         - 須配合：改給 `YYYY-MM-DDTHH:mm:ss`；逐字比對舊訊息者改比對起首之 `invalid timeStart`。
     - K 線之 HTTP 2xx 回應含不合格之列(定義見〈[Retry, pending data and missing bars](#retry-pending-data-and-missing-bars)〉之「重試」)者：
         - 改前：不重試；時間欄有誤者整段視為無數據，其餘(例：欄數不足、價格為空)照收而存成有空欄之分段檔，並可能覆寫既有之檔。
-        - 改後：整個回應無效，依 `opt.retryTimes` 重試，每次嘗試印一行 `invalid response for symbol[...]`，用盡即為 `invalidResponse`(`downloadData` 回 `undefined`、`saveData` 列入 `failed`)，不寫檔。原印之 `can not get k-data for symbol[...] (<錯誤類別>)` 不再出現，改為既有之 `can not get k-data for symbol[...] kind[invalidResponse] ...`。
+        - 改後：整個回應無效，依 `opt.retryTimes` 重試，每次嘗試印一行 `invalid response for symbol[...]`，用盡即為 `invalidResponse`(`downloadData` 回 `undefined`、`saveData` 列入 `failed`)，不寫檔。原印之 `can not get k-data for symbol[...] (<錯誤類別>)` 不再出現，改為 `can not get k-data for symbol[...] kind[invalidResponse] ...`(晚於 1.0.112 起印，見下一項)。
         - 須配合：無；以自製之假伺服器測試者，各列須給足 11 欄。
     - 既有之分段檔有空欄之列、或末列不足 11 欄者(只見於上述舊版存下者或被外部改動者)：
         - 改前：末列有 7 欄以上，且筆數與末根之定稿皆符者，視為完整。
@@ -391,6 +391,23 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
         - 改後：上限至少 1 毫秒；2 以上者不變。
         - 須配合：無。
     - 盤點既有呼叫是否受影響：搜尋 `downloadData(` 之起訖引數，確認皆為上列寫法且帶時差者未另作加減。
+- **無效回應之彙整行、時間上限與數值之寫法**(晚於 1.0.112；起訖換算後不晚於 9999 年、回應合格、數值不為科學記號且前後不帶空白者，請求、檔案(名稱、內容、修改時間)、console 輸出與回傳皆不變)：
+    - K 線之 HTTP 2xx 回應不合格而重試用盡時之 console 輸出(`downloadData`、`saveData`、`syncData`)：
+        - 改前：只有每次嘗試各一行 `invalid response for symbol[...]`，與其後之 `url`、`invalid k-data for symbol[...]` 兩行。
+        - 改後：兩者之間另印一行 `can not get k-data for symbol[BTCUSDT] kind[invalidResponse] status[200] code[null] attempts[4]`，與其他失敗之種類、資金費率及 metrics 函數相同。
+        - 須配合：無；逐行比對 console 訊息者加上此行。
+    - `downloadData` 之 `timeStart`、`timeEnd` 之上限 9999-12-31T23:59:59.999Z：
+        - 改前：只檢查帶時差者；不帶時差而 `opt.timeZone` 在 UTC 以西者，換算後晚於上限仍送出請求。例：`'9999-12-31T23:59:59'` 配 `'America/New_York'`。
+        - 改後：一律以換算後之時刻檢查，於任何請求之前拒絕(訊息不變)。
+        - 須配合：以 9999 年末代表「不限」者，改給帶 `Z` 之 `'9999-12-31T23:59:59Z'` 或較早之時刻。
+    - 合併(`opt.aggregateFrom`)之基底含科學記號之數值(如 `1e-7`)者：
+        - 改前：該目標根不輸出，列於 `aggregate.missing`(`reason: 'invalidBase'`)。
+        - 改後：以十進位精確計算；加總不以科學記號輸出，開高低收照錄原字串。
+        - 須配合：無；下一次執行即補上該根。
+    - 數值前後帶空白或換行者(如 `' 1.5'`)：
+        - 改前：下載時照收；合併時忽略該空白。
+        - 改後：下載時整個回應無效(依 `opt.retryTimes` 重試)；合併時該目標根列於 `aggregate.missing`(`reason: 'invalidBase'`)。分段檔各欄以 `, ` 分隔，該一個空白不計。
+        - 須配合：以自製之假伺服器或自行改寫分段檔者，數值前後不留空白；既有之基底分段檔有此類值者，刪除該檔後重跑。
 
 ## Funding rate history
 
@@ -454,7 +471,7 @@ test()
 | `symbol` | 非空字串 |
 | `timeStart`、`timeEnd` | `YYYY-MM-DDTHH:mm:ss`、存在之日期與時刻，依 `opt.timeZone` 解讀，不早於 `1970-01-01T00:00:00Z`。`timeEnd` 含至該秒之 `.999`，且不得早於 `timeStart` |
 | `name`、`type` | 單一資料夾名(儲存路徑之一段；規則與 K 線函數相同，見〈[Breaking changes](#breaking-changes)〉) |
-| `readFunding` 之 `fdData` | 根資料夾路徑：非空字串，不含 NUL，任一段不全為空白；於 Windows 另不得含不帶副檔名之保留裝置名或以點、空白結尾之段(可含分隔字元與 `..`) |
+| `readFunding` 之 `fdData` | 根資料夾路徑：非空字串，不含 NUL，任一段不全為空白；於 Windows 另不得含不帶副檔名之保留裝置名或以點、空白結尾之段，最末段以外之段亦不得含控制字元或 `<>:"\|?*`(可含磁碟代號、分隔字元與 `..`) |
 | `interval` | 週期鍵(見〈[Intervals and day boundary](#intervals-and-day-boundary)〉) |
 | `records` | 一般物件(原型為 `Object.prototype` 或 `null`)之陣列，各含 `timeMs`(安全整數或數字字串)與 `rateText`(不帶指數之十進位數字字串) |
 

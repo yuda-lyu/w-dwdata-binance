@@ -42,6 +42,9 @@ let call = async (opt = {}) => {
     }
 }
 
+//SPACED, 前後帶空白或換行之數值字串
+let SPACED = [' 1', '1\n'] //各種空白見unit-klineNum KN2
+
 //BADS, 不合格之列
 let BADS = [
     ['空列', []],
@@ -53,6 +56,8 @@ let BADS = [
     ['收盤時間為小數', withAt(6, T + 0.5)],
     ...[1, 2, 3, 4, 5].flatMap((i) => [[`第${i}欄為null`, withAt(i, null)], [`第${i}欄為空字串`, withAt(i, '')], [`第${i}欄非數字`, withAt(i, 'x')], [`第${i}欄為NaN字樣`, withAt(i, 'NaN')]]),
     ...[7, 8, 9, 10].flatMap((i) => [[`第${i}欄為null`, withAt(i, null)], [`第${i}欄為空字串`, withAt(i, '')], [`第${i}欄為空白`, withAt(i, ' ')]]),
+    ...[1, 2, 3, 4, 5, 7, 8, 9, 10].flatMap((i) => SPACED.map((v) => [`第${i}欄為${JSON.stringify(v)}`, withAt(i, v)])),
+    ...[0, 6].flatMap((i) => [' ', '\n'].flatMap((c) => [[`第${i}欄之時間戳前帶${JSON.stringify(c)}`, withAt(i, `${c}${row()[i]}`)], [`第${i}欄之時間戳後帶${JSON.stringify(c)}`, withAt(i, `${row()[i]}${c}`)]])),
 ]
 
 
@@ -108,16 +113,24 @@ describe('api-downloadDataRows', function() {
         }
     })
 
-    it('RW2 重試用盡仍不合格: 共1+retryTimes次, 回undefined; 每次印一行, 最後印url與無數據', async function() {
+    it('RW2 重試用盡仍不合格: 共1+retryTimes次, 回undefined; 每次印一行, 用盡印一行彙整(kind為invalidResponse), 最後印url與無數據', async function() {
+        //W14: 彙整行與其餘失敗之種類、downloadFunding、downloadMetrics相同
         let bad = [row().slice(0, 7)]
         script = [bad, bad, bad, bad]
         let { r, logs } = await call()
         assert.equal(r, undefined)
         assert.deepEqual([nReq, waits], [4, [1000, 3000, 9000]])
         assert.deepEqual(logs.slice(0, 4), Array.from({ length: 4 }, () => 'invalid response for symbol[TESTUSDT]'))
-        assert.equal(logs.length, 6, JSON.stringify(logs))
-        assert.ok(logs[4].startsWith(`url ${ep()}?symbol=TESTUSDT&`), logs[4])
-        assert.equal(logs[5], 'invalid k-data for symbol[TESTUSDT]')
+        assert.equal(logs.length, 7, JSON.stringify(logs))
+        assert.equal(logs[4], 'can not get k-data for symbol[TESTUSDT] kind[invalidResponse] status[200] code[null] attempts[4]')
+        assert.ok(logs[5].startsWith(`url ${ep()}?symbol=TESTUSDT&`), logs[5])
+        assert.equal(logs[6], 'invalid k-data for symbol[TESTUSDT]')
+        //對照: 重試後取得合格者、合格而無數據者不印彙整行
+        script = [bad, [row()]]
+        assert.deepEqual((await call()).logs, ['invalid response for symbol[TESTUSDT]'])
+        script = [[]]
+        let { logs: ls } = await call()
+        assert.deepEqual([ls.length, ls[0].startsWith('url '), ls[1]], [2, true, 'invalid k-data for symbol[TESTUSDT]'])
     })
 
     it('RW3 合格之列照收: 指數K線(量與成交金額等欄為0)、數值為數字型別、時間為數字字串、11欄、負值與指數寫法、第7~10欄為非數字之文字、第11欄為空', async function() {
@@ -127,7 +140,9 @@ describe('api-downloadDataRows', function() {
             [[T, 1.5, 2.5, 0.5, 1.25, 0, T + H4 - 1, 0, 0, 0, 0, 0], '1.5, 2.5, 0.5, 1.25, 0, 2023-11-14T03:59:59, 0, 0, 0, 0'],
             [[String(T), '1', '2', '0', '1', '3', String(T + H4 - 1), '4', '5', '6', '7'], '1, 2, 0, 1, 3, 2023-11-14T03:59:59, 4, 5, 6, 7'],
             [[T, '1e-7', '2E-7', '0E-8', '1e-7', '3', T + H4 - 1, '4', 5, '6', '7', '0'], '1e-7, 2E-7, 0E-8, 1e-7, 3, 2023-11-14T03:59:59, 4, 5, 6, 7'],
+            [[T, '84531.72000000', '84600', '-0.00098395', '1.e2', '+3', T + H4 - 1, '1e-7', 1e-7, '0E-8', '2.5E+3', '0'], '84531.72000000, 84600, -0.00098395, 1.e2, +3, 2023-11-14T03:59:59, 1e-7, 1e-7, 0E-8, 2.5E+3'],
             [[T, '1', '2', '0', '1', '3', T + H4 - 1, 'a', 'b', 'c', 'd', '0'], '1, 2, 0, 1, 3, 2023-11-14T03:59:59, a, b, c, d'], //第7~10欄只要求不為空
+            [[T, '1', '2', '0', '1', '3', T + H4 - 1, ' a', 'b ', 'c c', '1 2', '0'], '1, 2, 0, 1, 3, 2023-11-14T03:59:59,  a, b , c c, 1 2'], //第7~10欄之非數值文字不看空白
             [[T, '1', '2', '0', '1', '3', T + H4 - 1, '4', 5, '6', '7', ''], '1, 2, 0, 1, 3, 2023-11-14T03:59:59, 4, 5, 6, 7'], //第11欄起不輸出, 不檢查
         ]
         for (let [v, exp] of cases) {
@@ -145,11 +160,15 @@ describe('api-downloadDataRows', function() {
         let fd = path.join(fdRoot, 'BTC', 'price', '4hr')
         let fp = path.join(fd, '20231114000000.csv')
         let log = console.log
-        console.log = () => {}
+        let logs = []
+        console.log = (...a) => logs.push(format(...a))
         install(now)
         try {
             script = Array.from({ length: 3 }, () => [row().slice(0, 7)])
             let r = await saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', opt)
+            //W14: 每次嘗試一行, 每段一行彙整
+            assert.deepEqual(logs.filter((v) => v.startsWith('can not get k-data')), ['can not get k-data for symbol[TESTUSDT] kind[invalidResponse] status[200] code[null] attempts[3]'])
+            assert.equal(logs.filter((v) => v === 'invalid response for symbol[TESTUSDT]').length, 3)
             assert.deepEqual(r.failed.map((v) => [v.kind, v.attempts, v.counted]), [['invalidResponse', 3, false]])
             assert.equal(fs.existsSync(fp), false)
             fs.mkdirSync(fd, { recursive: true })
@@ -159,6 +178,34 @@ describe('api-downloadDataRows', function() {
             r = await saveData('BTC', 'price', ep(), 'TESTUSDT', '4hr', opt)
             assert.deepEqual([nReq, r.failed.map((v) => v.kind)], [3, ['invalidResponse']])
             assert.deepEqual([fs.readFileSync(fp, 'utf8'), fs.readdirSync(fd)], ['old', ['20231114000000.csv']])
+        }
+        finally {
+            uninstall()
+            console.log = log
+        }
+    })
+
+    it('RW8 saveData合併: 下載收下之科學記號於合併亦收, 加總為十進位精確值', async function() {
+        //W5、W14: 下載與合併為同一個數值判定(isKlineNum); 期望值為手算
+        let H8 = 8 * 3600 * 1000
+        let T0 = Date.UTC(2023, 11, 31, 16) //台北2024-01-01 00:00
+        let nums = [
+            ['1e-7', '2E-7', '0E-8', '1.5e-7', '3', '4e2', 5, '6.25', '1e-7'],
+            ['1.5e-7', '3e-7', '1e-8', '2e-7', '1e-7', '1', 7, '0E-8', '2E-7'],
+            ['2e-7', '0.00000025', '2e-8', '9e-8', '2.5E-7', '0.5', 9, '1e0', '0E-8'],
+        ]
+        let rows = nums.map((v, i) => [T0 + i * H8, ...v.slice(0, 5), T0 + (i + 1) * H8 - 1, ...v.slice(5), '0'])
+        let log = console.log
+        console.log = () => {}
+        install(T0 + 4 * H8)
+        try {
+            let opt = { fdData: path.join(fdRoot, 'sci'), dayStart: '2024-01-01', timeZone: 'Asia/Taipei', retryTimes: 0 }
+            script = [rows]
+            let r = await saveData('BTC', 'price', ep(), 'TESTUSDT', '1day', opt)
+            assert.deepEqual([r.failed, r.aggregate.missing.filter((v) => v.reason === 'invalidBase')], [undefined, []])
+            let fps = fs.readdirSync(r.aggregate.fd)
+            assert.equal(fps.length, 1)
+            assert.equal(fs.readFileSync(path.join(r.aggregate.fd, fps[0]), 'utf8').split('\n')[0], '2024-01-01T00:00:00, 1e-7, 3e-7, 0E-8, 9e-8, 3.00000035, 2024-01-01T23:59:59, 401.5, 21, 7.25000000, 0.00000030')
         }
         finally {
             uninstall()

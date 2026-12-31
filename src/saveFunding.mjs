@@ -94,7 +94,7 @@ let parseFundingFile = (fp, tag, timeZone) => parseMonthFile(fp, tag, timeZone, 
  * @param {*} [opt.proxy] - 已移除：給了(undefined與null以外之任何值)即拒絕，見downloadFunding
  * @param {String} [opt.dayStart='2020-01-01'] - 首次抓取之起始日(依timeZone之00:00，不早於1970-01-01T00:00:00Z)；已有合格之月檔者自其末筆續抓。決定資料口徑，給了而無效即拒絕
  * @param {String} [opt.timeZone='Asia/Taipei'] - 時間字串與月檔之分月所用之時區；決定資料口徑，給了而無效即拒絕
- * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑；決定寫入目標，給了而無效(規則同saveData)即拒絕；指向一般檔案或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)
+ * @param {String} [opt.fdData='./data'] - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)；決定寫入目標，undefined與null視為未給(用預設)；指向一般檔案或資料夾建不起來時，於任何連網前以固定訊息'failed to create the data folder'拒絕(不帶路徑，系統錯誤碼設於err.code)
  * @param {Integer} [opt.limit=1000] - 每頁筆數(2~1000)
  * @param {Integer} [opt.timeRequestGap=3500] - 相鄰兩次請求至少相隔之毫秒數(見downloadFunding)
  * @param {Integer} [opt.retryTimes=3] - 請求失敗後之重試次數
@@ -177,7 +177,7 @@ let saveFunding = async (name, type, endpoint, symbol, opt = {}) => {
  * 逐檔檢查(見parseFundingFile；各列須在其月之內，故跨檔亦不遞減)；任一月檔不合格即拋錯(訊息含檔名；處置：刪除該檔及其後之全部月檔，再以saveFunding續抓)；讀不到資料夾或月檔(權限、占用等)即拋固定訊息(同saveFunding；檔案不必刪除，恢復可讀後再讀)。
  *
  * @function readFunding
- * @param {String} fdData - 儲存的根資料夾路徑(同saveFunding之opt.fdData)；非空字串且不含NUL
+ * @param {String} fdData - 儲存的根資料夾路徑(拒絕條件見saveData之〈根資料夾〉)，同saveFunding之opt.fdData
  * @param {String} name - 資料名稱分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {String} type - 資料類型分類；儲存路徑之一段(單一資料夾名，規則同saveData)
  * @param {Object} [opt={}] - 可選設定參數(一般物件；undefined與null視為未給)

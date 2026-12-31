@@ -77,7 +77,7 @@ describe('unit-timeText', function() {
         }
     })
 
-    it('TX5 timeInput2ms: 無效之寫法為NaN; 帶時差而換算後超出9999-12-31T23:59:59.999Z者為NaN', function() {
+    it('TX5 timeInput2ms: 無效之寫法為NaN; 換算後超出9999-12-31T23:59:59.999Z者為NaN(帶不帶時差相同)', function() {
         for (let v of BADS) {
             assert.equal(timeInput2ms(v, 'UTC'), NaN, JSON.stringify(v))
         }
@@ -87,8 +87,17 @@ describe('unit-timeText', function() {
         for (let v of ['9999-12-31T23:59:59-05:00', '9999-12-31T23:00:00.000-01:00', '9999-12-31T23:00-01:00']) {
             assert.equal(timeInput2ms(v, 'UTC'), NaN, v)
         }
-        //不帶時差者之年份即9999, 照收
+        //不帶時差者依timeZone換算後以同一上限判定: 恰為上限者收, 晚1毫秒者不收
         assert.equal(timeInput2ms('9999-12-31T23:59:59', 'UTC'), 253402300799000)
+        assert.equal(timeInput2ms('9999-12-31T23:59:59.999', 'UTC'), last)
+        assert.equal(timeInput2ms('9999-12-31T23:59:59.999', 'Asia/Taipei'), last - 8 * 3600 * 1000)
+        for (let timeZone of ['Etc/GMT+5', 'America/New_York']) {
+            assert.equal(timeInput2ms('9999-12-31', timeZone), Date.UTC(9999, 11, 31, 5), timeZone)
+            assert.equal(timeInput2ms('9999-12-31T18:59:59.999', timeZone), last, timeZone)
+            for (let v of ['9999-12-31T19:00:00.000', '9999-12-31T19:00', '9999-12-31T23:59:59', '9999-12-31 23:59:59.999']) {
+                assert.equal(timeInput2ms(v, timeZone), NaN, `${v} ${timeZone}`)
+            }
+        }
     })
 
 })
