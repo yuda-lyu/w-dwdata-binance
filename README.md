@@ -408,6 +408,10 @@ NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:8080 node g-BTCUSDT.mjs
         - 改前：下載時照收；合併時忽略該空白。
         - 改後：下載時整個回應無效(依 `opt.retryTimes` 重試)；合併時該目標根列於 `aggregate.missing`(`reason: 'invalidBase'`)。分段檔各欄以 `, ` 分隔，該一個空白不計。
         - 須配合：以自製之假伺服器或自行改寫分段檔者，數值前後不留空白；既有之基底分段檔有此類值者，刪除該檔後重跑。
+- **`opt.fdData` 之相對路徑以呼叫當時之工作目錄為準**(晚於 1.0.113；只影響執行期間呼叫 `process.chdir` 者)：`saveData`、`syncData`、`saveFunding`、`syncFunding`、`saveMetrics`、`syncMetrics`：
+    - 改前：同步函數每輪以當時之工作目錄解讀，切換後改寫入新工作目錄下之同名資料夾，並自該處之既有檔案續抓；`saveData` 由合併取得資料者，基底與合併之分段檔亦可能分處兩地。
+    - 改後：單次函數以呼叫當時、同步函數以建立當時之工作目錄為準。未給 `fdData` 者(`./data`)同此。
+    - 須配合：無；要改存他處者，`stop()` 後以新路徑另建。
 
 ## Funding rate history
 

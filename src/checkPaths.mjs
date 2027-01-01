@@ -1,3 +1,4 @@
+import path from 'path'
 import isestr from 'wsemi/src/isestr.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 
@@ -35,9 +36,9 @@ let checkPathName = (v, name) => {
     }
 }
 
-//readFdData, K線與資金費率函數之opt.fdData(決定寫入目標, 單一判定): 以wsemi之rd.strictPath取值與判定(判定同checkPathRoot; undefined與null視為未給, 用'./data'; 讀取拋錯即拋'invalid opt.fdData: must be a non-empty string'); 給了而無效即拋, 不改用預設(改用預設會使資料寫到使用端未預期之處)
+//readFdData, K線與資金費率函數之opt.fdData(決定寫入目標, 單一判定): 以wsemi之rd.strictPath取值與判定(判定同checkPathRoot; undefined與null視為未給, 用'./data'; 讀取拋錯即拋'invalid opt.fdData: must be a non-empty string'); 給了而無效即拋, 不改用預設(改用預設會使資料寫到使用端未預期之處); 檢測通過即轉為絕對路徑: 下載與定時同步於其後才寫檔, 其間工作目錄可能已切換
 let readFdData = (rd) => {
-    return rd.strictPath('fdData', './data', ROOT)
+    return path.resolve(rd.strictPath('fdData', './data', ROOT))
 }
 
 

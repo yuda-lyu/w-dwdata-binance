@@ -160,14 +160,14 @@ describe('unit-checkPaths', function() {
         assert.throws(() => checkPathRoot('data\0SECRET', 'opt.fdData'), msgOf('invalid opt.fdData: must not contain a NUL character'))
     })
 
-    it('P5 readFdData: undefined與null視為未給(用./data); 給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋固定訊息; 只讀自有屬性一次', function() {
+    it('P5 readFdData: undefined與null視為未給(用./data); 給了而無效(非字串、空字串、含NUL、讀取拋錯)即拋固定訊息; 只讀自有屬性一次; 回傳絕對路徑(於呼叫當時定案)', function() {
         //W23: K線與資金費率之opt.fdData決定寫入目標, 單一判定(輸入參數之檢測機制 §11〈寫入或刪除目標之路徑 opt 比照〉); undefined與null以外之假值亦為給了
         let rf = (opt) => readFdData(getReader('t', opt))
         for (let [i, opt] of [undefined, null, {}, Object.create(null), { fdData: undefined }, { fdData: null }, { other: 'x' }].entries()) {
-            assert.strictEqual(rf(opt), './data', `未給第${i}案`)
+            assert.strictEqual(rf(opt), path.resolve('./data'), `未給第${i}案`)
         }
-        for (let v of ['./data', '../d', 'a b', 'D:\\x\\data', '.', '..', 'x']) {
-            assert.strictEqual(rf({ fdData: v }), v, JSON.stringify(v))
+        for (let v of ['./data', '../d', 'a b', 'D:\\x\\data', '.', '..', 'x', path.resolve('x/y')]) {
+            assert.strictEqual(rf({ fdData: v }), path.resolve(v), JSON.stringify(v))
         }
         let bad = [
             '', 0, 7, NaN, Infinity, true, false, [], ['x'], ['./data'], {}, { toString: () => './data' }, () => './data', 1n, Symbol('x'), new String('./data'), revoked(), //eslint-disable-line no-new-wrappers
@@ -190,7 +190,7 @@ describe('unit-checkPaths', function() {
         //跨套件規格V4、V11: 只讀自有屬性(繼承之鍵視為未給), 每鍵只讀一次(檢查之值即使用之值)
         Object.prototype.fdData = 'SECRET-INHERITED' //eslint-disable-line no-extend-native
         try {
-            assert.strictEqual(rf({}), './data', '繼承之鍵不讀')
+            assert.strictEqual(rf({}), path.resolve('./data'), '繼承之鍵不讀')
         }
         finally {
             delete Object.prototype.fdData
@@ -205,8 +205,8 @@ describe('unit-checkPaths', function() {
             },
         })
         let rd = getReader('t', once)
-        assert.strictEqual(readFdData(rd), './d1')
-        assert.strictEqual(readFdData(rd), './d1', '同一讀取函數再讀為同一值')
+        assert.strictEqual(readFdData(rd), path.resolve('./d1'))
+        assert.strictEqual(readFdData(rd), path.resolve('./d1'), '同一讀取函數再讀為同一值')
         assert.strictEqual(n, 1)
         //opt本身非一般物件: 經getReader之入口即拒; 未經getReader而以wsemi之讀取函數直接讀者, 由rd.strict拒(同一訊息)
         for (let [i, o] of ['x', 7, [], () => {}, new Map(), revoked()].entries()) {
@@ -243,13 +243,13 @@ describe('unit-checkPaths', function() {
             })
             onPlatform('linux', () => {
                 assert.doesNotThrow(() => checkPathRoot(v, 'fdData'), v)
-                assert.strictEqual(rf(v), v)
+                assert.strictEqual(rf(v), path.resolve(v))
             })
         }
         onPlatform('win32', () => {
             for (let v of ['./nul.txt', './console/x', '../x', './a/..', './.hidden', 'C:/x y/z', ' a/b']) {
                 assert.doesNotThrow(() => checkPathRoot(v, 'fdData'), v)
-                assert.strictEqual(rf(v), v)
+                assert.strictEqual(rf(v), path.resolve(v))
             }
         })
     })

@@ -30,6 +30,7 @@
 | 資金費率之連網核對(手動,不在`npm test`) | 已完成:`node test/tools/liveFunding.mjs` | W17、W19 | 手動工具 |
 | 溢價指數(`premiumIndexKlines`之`BTCUSDT`、`marketKlines`之`pBTCUSDT`) | 既有函數即可取得(2026-11-30實測兩端點三段90根各欄逐位相同),未改程式,README已載 | — | 無(一次性實測) |
 | 組成儲存路徑之參數之單一判定(`name`、`type`、`folder`、`fdData`;K線與資金費率六個公開入口;`opt.fdData`給了而無效即拒) | 已完成(1.0.82);判定與訊息改經wsemi`chkPath`、`opt.fdData`之讀取併為單一`readFdData(rd)`(第789項);路徑之一段拒全形空白等看不見之名稱,根資料夾於Windows拒保留裝置名與以點、空白結尾之段(晚於1.0.111) | W23 | `unit-checkPaths`(P1~P5、P5b、P7)、`api-entrances`(N1~N4、N2b~N2d) |
+| `opt.fdData`之相對路徑於呼叫(同步函數為建立)當時定案,其後切換工作目錄者不受影響 | 已完成(晚於1.0.113) | W23 | `api-pathAtCall`、`unit-checkPaths`(P5、P7) |
 | 同步間隔之單一判定(`syncData`、`syncFunding`同寫法:十進位整數1~2147483647,其餘改用預設,`opt.debug`警告) | 已完成(1.0.82);改以`rd.int`讀(第789項,未發布) | W11、W20 | `unit-checkPaths`(P6)、`api-entrances`(N5、N6) |
 | HTTP以Node內建`fetch`送出(移除`axios`依賴;查詢字串、標頭、帳密、轉址、回應解析、錯誤代碼) | 已完成(1.0.82) | W24 | `api-http`(H1~H8)、`api-requestKlines`;手動對拍`test/tools/parityHttp.mjs`、`parity.mjs --allow-client-headers` |
 | `opt`本身非一般物件即拒(K線函數與資金費率函數同一判定);`opt.proxy`給了即拒,代理改由執行環境(`NODE_USE_ENV_PROXY=1`) | 已完成(1.0.82);訊息改`invalid opt: must be a readable object`、判定改依`rd.opt`(第789項,未發布) | W25 | `api-entrances`(N7~N9)、`api-http`(H9)、`unit-funding`(U3c) |
@@ -55,6 +56,13 @@
 | 資金費率與metrics之`endpoint`須為完整之http或https網址(wsemi `isHttpUrl`;K線只檢非空字串,刻意) | 已完成(晚於1.0.107) | W22 | `api-funding`(F7c)、`api-metrics`(M5b) |
 
 ## 最近一次驗證
+
+### 相對路徑於呼叫當時定案(dp2096,2027-01-01;晚於1.0.113)
+
+- 範圍:W23.wsemi 1.9.136.新測試檔:`api-pathAtCall`.
+- 測試:`npm test`38檔、546案通過,0失敗;掛斷網守門執行,對外連線0次,全程以假`fetch`或本機假交易所,未連真實交易所.
+- 修前紅:現行測試對改前`src`有6案紅(`api-pathAtCall` 4案、`unit-checkPaths` 2案);`api-pathAtCall`另2案(`saveFunding`、`saveMetrics`)改前即綠,作回歸案.
+- 機械變異(改動行,全部候選):5項全部轉紅.
 
 ### 彙整行、時間上限、數值之寫法(dn1981,2026-12-31;晚於1.0.112)
 
